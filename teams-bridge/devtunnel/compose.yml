@@ -1,0 +1,27 @@
+---
+#
+# Microsoft dev tunnel: a public HTTPS address for the Teams bridge, for
+# local testing. Add it to the stack in the repo's .env:
+#   COMPOSE_FILE=docker-compose.yml:teams-bridge/compose.yml:teams-bridge/devtunnel/compose.yml
+#
+# Sign in once:            docker compose run --rm devtunnel login
+# Start:                   docker compose up -d devtunnel
+# Bot endpoint to use:     docker compose run --rm devtunnel url
+#
+# Relative paths resolve against the folder of docker-compose.yml.
+#
+services:
+  devtunnel:
+    build: ./teams-bridge/devtunnel
+    restart: ${RESTART:-always}
+    environment:
+      # The bridge in this stack; use host.docker.internal:3978 when it runs
+      #   on the host with "npm start".
+      TUNNEL_TARGET: ${TEAMS_BRIDGE_TUNNEL_TARGET:-teams-bridge:3978}
+    volumes:
+      # Sign-in and the tunnel id, so the URL survives restarts.
+      - devtunnel-home:/home/tunnel
+
+volumes:
+  devtunnel-home:
+    driver: local

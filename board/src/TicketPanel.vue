@@ -1,0 +1,769 @@
+<script setup>
+// Ticket detail: conversation + note (with files) on the left; on the right
+// a Details / Checklist / History switch. Details covers state, reminder,
+// priority, group, owner, tags, checklist progress and merge.
+// mode "drawer" = pop-up over the board; mode "page" = the ticket page (next to the ticket list).
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import DOMPurify from 'dompurify'
+import * as api from './api.js'
+import OwnerPicker from './OwnerPicker.vue'
+import SearchSelect from './SearchSelect.vue'
+import { groupParts } from './format.js'
+import { agentName, useMentions } from './useMentions.js'
+import TagEditor from './TagEditor.vue'
+import HistoryList from './HistoryList.vue'
+import ChecklistPanel from './ChecklistPanel.vue'
+import MergeBox from './MergeBox.vue'
+import { fmtDate, t, tName } from './i18n.js'
+
+const props = defineProps({
+  ticketId: { type: Number, required: true },
+  mode: { type: String, default: 'drawer' },
+  boardUrl: { type: String, default: '' }, // page mode: where ✕ goes
+  states: { type: Array, default: () => [] }, // visible board states
+  priorities: { type: Object, default: () => ({}) }, // id -> name
+  groupNames: { type: Object, default: () => ({}) }, // id -> name
+  meId: { type: Number, default: null },
+})
+const emit = defineEmits(['close', 'updated', 'merged', 'login', 'open', 'progress'])
+
+const MAX_FILE_MB = 10
+
+const loading = ref(true)
+const error = ref('')
+const ticket = ref(null)
+const users = ref({})
+const orgs = ref({})
+const thread = ref([])
+const tagList = ref([])
+const savingField = ref('')
+const tagBusy = ref(false)
+const notice = ref(null)
+const panel = ref(null)
+const threadEnd = ref(null)
+
+const sideTab = ref('details') // details | checklist | history
+const historyEntries = ref([])
+const historyUsers = ref({})
+const historyLoading = ref(false)
+const showMerge = ref(false)
+
+// Agents (users with group access), loaded once per page.
+const agents = ref([])
+async function loadAgents() {
+  agents.value = await api.agents()
+}
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const [full, arts, tg, clOn] = await Promise.all([
+      api.ticketFull(props.ticketId),
+      api.articles(props.ticketId),
+      api.tags(props.ticketId).catch(() => []),
+      api.checklistEnabled(),
+      loadAgents(),
+    ])
+    if (!full.ticket) throw new Error(t("Ticket %s wasn't found, or you don't have access to it", props.ticketId))
+    ticket.value = full.ticket
+    users.value = full.users
+    orgs.value = full.organizations
+    thread.value = arts
+    tagList.value = tg
+    checklistOn.value = clOn
+    if (!clOn && sideTab.value === 'checklist') sideTab.value = 'details'
+    loadChecklist()
+    if (sideTab.value === 'history') loadHistory()
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else error.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadHistory() {
+  historyLoading.value = true
+  try {
+    const data = await api.history(props.ticketId)
+    historyEntries.value = data.history || []
+    historyUsers.value = data.assets?.User || {}
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) emit('login')
+  } finally {
+    historyLoading.value = false
+  }
+}
+watch(sideTab, (t) => t === 'history' && loadHistory())
+
+// ----- checklist ------------------------------------------------------------
+// The single copy of the ticket's checklist. ChecklistPanel changes it through
+// `update` (an updater function); the tab label, the header chip and the
+// Details row all read `checklistProgress`.
+const checklistOn = ref(false) // admin setting "checklist"
+const checklist = ref(null)
+const checklistLoading = ref(false)
+const checklistError = ref('')
+
+async function loadChecklist() {
+  checklistError.value = ''
+  const id = ticket.value?.checklist_id
+  if (!checklistOn.value || !id) {
+    checklist.value = null
+    return
+  }
+  checklistLoading.value = true
+  try {
+    checklist.value = await api.checklist(id)
+  } catch (e) {
+    checklist.value = null
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else checklistError.value = t('Checklist not loaded: %s', e.message)
+  } finally {
+    checklistLoading.value = false
+  }
+}
+
+const checklistProgress = computed(() => {
+  const items = checklist.value?.items
+  if (!items) return null
+  const done = items.filter((i) => i.checked).length
+  return { done, total: items.length, pct: items.length ? Math.round((done / items.length) * 100) : 0 }
+})
+
+const onChecklistUpdate = (fn) => (checklist.value = fn(checklist.value))
+
+// Tell the board, so its card shows the same progress straight away.
+watch(checklistProgress, (p) =>
+  emit('progress', { ticketId: props.ticketId, progress: p ? { done: p.done, total: p.total } : null }),
+)
+const checklistOpen = computed(() => !!checklistProgress.value && checklistProgress.value.done < checklistProgress.value.total)
+function onChecklistLinked(checklistId) {
+  ticket.value = { ...ticket.value, checklist_id: checklistId }
+  emit('updated', { id: props.ticketId, checklist_id: checklistId })
+}
+
+onMounted(async () => {
+  await load()
+  await nextTick()
+  panel.value?.focus()
+})
+watch(() => props.ticketId, load)
+
+// ----- display helpers ------------------------------------------------------
+
+function userName(id) {
+  const u = users.value[id] || agents.value.find((a) => a.id === id)
+  if (!u) return ''
+  return [u.firstname, u.lastname].filter((x) => x && x !== '-').join(' ') || u.email || u.login || ''
+}
+const customer = computed(() => users.value[ticket.value?.customer_id] || null)
+const orgName = computed(() => orgs.value[ticket.value?.organization_id]?.name || '')
+const stateName = computed(() => props.states.find((s) => s.id === ticket.value?.state_id)?.name || '')
+// Groups the agent can see, plus the ticket's own group even if it isn't listed.
+const groupOptions = computed(() => ({
+  ...props.groupNames,
+  ...(ticket.value && !props.groupNames[ticket.value.group_id]
+    ? { [ticket.value.group_id]: t('Group %s', ticket.value.group_id) }
+    : {}),
+}))
+// Nested groups: show the group itself, with its parent muted in front.
+const groupList = computed(() =>
+  Object.entries(groupOptions.value)
+    .map(([id, name]) => {
+      const g = groupParts(name)
+      return { id: Number(id), label: g.last, parent: g.parent, depth: g.depth, title: g.path, search: g.path, sort: g.path }
+    })
+    .sort((a, b) => a.sort.localeCompare(b.sort)),
+)
+const groupShort = computed(() => groupParts(groupName.value))
+const isPending = computed(() => stateName.value.startsWith('pending'))
+const reminderState = computed(() => props.states.find((s) => s.name === 'pending reminder'))
+
+const label = tName // state / priority names in the agent's language
+const toneOf = (name) =>
+  name === 'new' ? 'blue' : name === 'open' ? 'amber' : name === 'closed' ? 'green' : name.startsWith('pending') ? 'indigo' : 'grey'
+const priorityName = computed(() => (props.priorities[ticket.value?.priority_id] || '').replace(/^\d+\s*/, ''))
+const isHigh = computed(() => /high/i.test(priorityName.value))
+const isLow = computed(() => /low/i.test(priorityName.value))
+const groupName = computed(() => groupOptions.value[ticket.value?.group_id] || '')
+
+const fmt = (iso) => fmtDate(iso, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+const initialsOf = (text) =>
+  (text || '?').replace(/<.*>/, '').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
+
+const senderName = (a) => (a.from || a.created_by || '').replace(/\s*<.*>$/, '').replace(/^"|"$/g, '')
+
+function bodyHtml(a) {
+  if (a.content_type === 'text/html') {
+    return DOMPurify.sanitize(a.body || '', { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] })
+  }
+  const div = document.createElement('div')
+  div.textContent = a.body || ''
+  return div.innerHTML.replace(/\n/g, '<br>')
+}
+
+const fromCustomer = (a) => a.sender === 'Customer'
+const typeLabel = (a) =>
+  t({ email: 'Email', note: 'Note', phone: 'Phone', web: 'Web form', chat: 'Chat' }[a.type] || label(a.type || ''))
+
+const sizeLabel = (bytes) =>
+  bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+
+// ----- saving ---------------------------------------------------------------
+
+function flash(text, isError = false) {
+  notice.value = { text, isError }
+  setTimeout(() => (notice.value = null), isError ? 6000 : 2500)
+}
+
+async function save(field, changes, message = t('Saved')) {
+  savingField.value = field
+  try {
+    const saved = await api.updateTicket(props.ticketId, changes)
+    ticket.value = { ...ticket.value, ...saved }
+    emit('updated', saved)
+    flash(message)
+    if (sideTab.value === 'history') loadHistory()
+    return true
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Not saved: %s', e.message), true)
+    return false
+  } finally {
+    savingField.value = ''
+  }
+}
+
+function changeState(value) {
+  const id = Number(value)
+  const st = props.states.find((s) => s.id === id)
+  const changes = { state_id: id }
+  let msg = t('State set to %s', label(st?.name))
+  if (st?.name.startsWith('pending') && !isPending.value) {
+    changes.pending_time = api.defaultPendingTime()
+    msg = t('State set to %s, reminder tomorrow 09:00', label(st?.name))
+  }
+  save('state', changes, msg)
+}
+const changePriority = (value) =>
+  save('priority', { priority_id: Number(value) }, t('Priority saved'))
+
+function changeGroup(value) {
+  const groupId = Number(value)
+  const changes = { group_id: groupId }
+  let msg = t('Moved to %s', groupOptions.value[groupId] || t('group'))
+  const owner = agents.value.find((a) => a.id === ticket.value.owner_id)
+  const ownerFits = owner && (owner.group_ids?.[groupId] || owner.group_ids?.[String(groupId)] || []).includes('full')
+  if (ticket.value.owner_id !== 1 && !ownerFits) {
+    changes.owner_id = 1
+    msg = t('Moved to %s. Owner removed: they have no access to that group', groupOptions.value[groupId] || t('group'))
+  }
+  save('group', changes, msg)
+}
+
+const changeOwner = (ownerId) =>
+  save('owner', { owner_id: ownerId }, ownerId === 1 ? t('Owner removed') : ownerId === props.meId ? t('Assigned to you') : t('Assigned to %s', userName(ownerId)))
+
+// ----- reminder -------------------------------------------------------------
+
+function at9(daysAhead, weekday = null) {
+  const d = new Date()
+  if (weekday !== null) {
+    const diff = (weekday - d.getDay() + 7) % 7 || 7
+    d.setDate(d.getDate() + diff)
+  } else d.setDate(d.getDate() + daysAhead)
+  d.setHours(9, 0, 0, 0)
+  return d.toISOString()
+}
+const presets = [
+  { label: 'Tomorrow', at: () => at9(1) },
+  { label: 'In 3 days', at: () => at9(3) },
+  { label: 'Next Monday', at: () => at9(0, 1) }, // labels go through t() in the template
+]
+
+const remindOpen = ref(false)
+const remindRoot = ref(null)
+function onRemindOutside(e) {
+  if (remindRoot.value && !remindRoot.value.contains(e.target)) remindOpen.value = false
+}
+watch(remindOpen, (open) => {
+  if (open) document.addEventListener('mousedown', onRemindOutside)
+  else document.removeEventListener('mousedown', onRemindOutside)
+})
+const toggleRemind = () => (remindOpen.value = !remindOpen.value)
+
+function setReminder(iso) {
+  if (!iso) return
+  const changes = { pending_time: iso }
+  if (!isPending.value && reminderState.value) changes.state_id = reminderState.value.id
+  save('reminder', changes, t('Reminder set for %s', fmt(iso)))
+}
+
+// <input type="datetime-local"> wants local "YYYY-MM-DDTHH:mm"
+const localValue = computed(() => {
+  if (!ticket.value?.pending_time) return ''
+  const d = new Date(ticket.value.pending_time)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+})
+const onCustomReminder = (e) => e.target.value && setReminder(new Date(e.target.value).toISOString())
+
+// ----- tags -----------------------------------------------------------------
+
+async function onAddTag(tag) {
+  tagBusy.value = true
+  tagList.value = [...tagList.value, tag]
+  try {
+    await api.addTag(props.ticketId, tag)
+  } catch (e) {
+    tagList.value = tagList.value.filter((t) => t !== tag)
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Tag not added: %s', e.message), true)
+  } finally {
+    tagBusy.value = false
+  }
+}
+async function onRemoveTag(tag) {
+  tagBusy.value = true
+  const before = tagList.value
+  tagList.value = tagList.value.filter((t) => t !== tag)
+  try {
+    await api.removeTag(props.ticketId, tag)
+  } catch (e) {
+    tagList.value = before
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Tag not removed: %s', e.message), true)
+  } finally {
+    tagBusy.value = false
+  }
+}
+
+// ----- note with attachments -----------------------------------------------
+
+const note = ref('')
+const files = ref([]) // { filename, mimeType, size, data }
+const sendingNote = ref(false)
+const fileInput = ref(null)
+const dragOver = ref(false)
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] || '')
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(file)
+  })
+}
+async function addFiles(list) {
+  for (const f of Array.from(list || [])) {
+    if (f.size > MAX_FILE_MB * 1048576) {
+      flash(t('%s is larger than %s MB', f.name, MAX_FILE_MB), true)
+      continue
+    }
+    files.value.push({ filename: f.name, mimeType: f.type || 'application/octet-stream', size: f.size, data: await readFile(f) })
+  }
+  if (fileInput.value) fileInput.value.value = ''
+}
+function onDropFiles(e) {
+  dragOver.value = false
+  addFiles(e.dataTransfer.files)
+}
+const removeFile = (i) => files.value.splice(i, 1)
+
+// ----- @mentions -------------------------------------------------------------
+// "@" or "@@" at the start of a word opens the agent list. Picked agents are
+// written as "@Name" in the textarea and sent as Zammad mention links.
+
+const noteEl = ref(null)
+const canSee = (u) => (u.group_ids?.[ticket.value?.group_id] || u.group_ids?.[String(ticket.value?.group_id)] || []).length > 0
+const {
+  mention, mentionActive, mentionOptions, updateMention, pickMention, onMentionKey, toHtml, resetMentions,
+  onMentionBlur: onNoteBlur,
+} = useMentions({ text: note, el: noteEl, agents, canSee })
+
+async function sendNote() {
+  const text = note.value.trim()
+  if (!text && !files.value.length) return
+  mention.value = null
+  sendingNote.value = true
+  try {
+    const { html, hasMentions } = toHtml(text || '(attachment)')
+    const saved = hasMentions
+      ? await api.addNote(props.ticketId, html, files.value, 'text/html')
+      : await api.addNote(props.ticketId, text || '(attachment)', files.value)
+    note.value = ''
+    files.value = []
+    resetMentions()
+    if (hasMentions) flash(t('Note added. Mentioned agents were notified'))
+    thread.value = await api.articles(props.ticketId)
+    emit('updated', { id: props.ticketId, updated_at: saved.updated_at || new Date().toISOString() })
+    await nextTick()
+    threadEnd.value?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Note not added: %s', e.message), true)
+  } finally {
+    sendingNote.value = false
+  }
+}
+function onNoteKey(e) {
+  if (onMentionKey(e)) return
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendNote()
+}
+
+// ----- misc -----------------------------------------------------------------
+
+function onMerged(target) {
+  showMerge.value = false
+  emit('merged', { sourceId: props.ticketId, target })
+}
+
+async function copyLink() {
+  const url = new URL(api.boardTicketUrl(props.ticketId, true), window.location.origin).href
+  try {
+    await navigator.clipboard.writeText(url)
+    flash(t('Link copied'))
+  } catch {
+    flash(url)
+  }
+}
+</script>
+
+<template>
+  <section
+    ref="panel"
+    class="tp"
+    :class="`is-${mode}`"
+    tabindex="-1"
+    :aria-label="ticket ? `${t('Ticket')} ${ticket.number}: ${ticket.title}` : t('Ticket')"
+    @keydown.esc="mode === 'drawer' && emit('close')"
+  >
+    <div v-if="loading && !ticket" class="tp-state">{{ t('Loading ticket') }}</div>
+    <div v-else-if="error" class="tp-state">
+      <p>{{ error }}</p>
+      <div class="tp-state-actions">
+        <button class="bd-btn" type="button" @click="load">{{ t('Try again') }}</button>
+        <button v-if="mode === 'drawer'" class="bd-btn" type="button" @click="emit('close')">{{ t('Close') }}</button>
+      </div>
+    </div>
+
+    <template v-else-if="ticket">
+      <!-- Centre: ticket -->
+      <div class="tp-main">
+        <header class="tp-head">
+          <div class="tp-crumbs">
+            <p class="tp-crumb">{{ label(stateName) }} / #{{ ticket.number }}</p>
+          </div>
+
+          <h1 class="tp-title">{{ ticket.title }}</h1>
+
+        </header>
+
+        <div class="tp-scroll">
+          <h2 class="tp-label">{{ t('Conversation') }} · {{ thread.length }}</h2>
+          <ol class="tp-thread">
+            <li
+              v-for="a in thread"
+              :key="a.id"
+              class="tp-article"
+              :class="{ 'is-customer': fromCustomer(a), 'is-system': a.sender === 'System' }"
+            >
+              <span class="tp-avatar" aria-hidden="true">{{ initialsOf(senderName(a)) }}</span>
+              <div class="tp-bubble">
+                <div class="tp-bubble-head">
+                  <strong>{{ senderName(a) || a.sender }}</strong>
+                  <span v-if="a.internal" class="tp-kind">
+                    <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    {{ t('Internal note') }}
+                  </span>
+                  <span v-else class="tp-kind">
+                    <svg v-if="a.type === 'phone'" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+                    <svg v-else-if="a.type === 'email'" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m3 7 9 6 9-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    {{ typeLabel(a) }}
+                  </span>
+                  <span v-if="a.to" class="tp-to">{{ t('to %s', a.to) }}</span>
+                  <span v-else-if="fromCustomer(a) && groupName" class="tp-to" :title="groupShort.path">{{ t('to %s', groupShort.last) }}<span v-if="groupShort.parent" class="tp-group-parent">{{ groupShort.parent }}</span></span>
+                  <time class="tp-when" :datetime="a.created_at">{{ fmt(a.created_at) }}</time>
+                </div>
+                <div class="tp-content" v-html="bodyHtml(a)"></div>
+                <ul v-if="a.attachments?.length" class="tp-files">
+                  <li v-for="f in a.attachments" :key="f.id">
+                    <a :href="api.attachmentUrl(ticket.id, a.id, f.id)" target="_blank" rel="noopener">
+                      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                      {{ f.filename }} <span class="tp-file-size">{{ sizeLabel(Number(f.size) || 0) }}</span>
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </li>
+            <li ref="threadEnd" class="tp-thread-end" aria-hidden="true"></li>
+          </ol>
+        </div>
+
+        <form
+          class="tp-compose"
+          :class="{ 'is-drop': dragOver }"
+          @submit.prevent="sendNote"
+          @dragover.prevent="dragOver = true"
+          @dragleave.self="dragOver = false"
+          @drop.prevent="onDropFiles"
+        >
+          <label class="tp-compose-label" for="tp-note">{{ t('Internal note') }}</label>
+          <div class="tp-compose-box">
+            <textarea
+              id="tp-note"
+              ref="noteEl"
+              v-model="note"
+              rows="3"
+              :placeholder="t('Only agents can see notes. Type @ to mention a colleague, or drop files here.')"
+              :disabled="sendingNote"
+              aria-autocomplete="list"
+              :aria-expanded="!!(mention && mentionOptions.length)"
+              @keydown="onNoteKey"
+              @input="updateMention"
+              @click="updateMention"
+              @blur="onNoteBlur"
+            ></textarea>
+            <ul v-if="mention && mentionOptions.length" class="tp-mentions" role="listbox" :aria-label="t('Mention an agent')">
+              <li
+                v-for="(u, i) in mentionOptions"
+                :key="u.id"
+                role="option"
+                :aria-selected="i === mentionActive"
+                :class="{ 'is-active': i === mentionActive }"
+                @mouseenter="mentionActive = i"
+                @mousedown.prevent="pickMention(u)"
+              >
+                <span class="op-avatar">{{ initialsOf(agentName(u)) }}</span>
+                <span class="tp-mention-name">{{ agentName(u) }}</span>
+                <span class="tp-mention-mail">{{ u.email }}</span>
+              </li>
+            </ul>
+            <p v-else-if="mention && !mentionOptions.length" class="tp-mentions is-empty">{{ t('No agent with access to this ticket matches “%s”', mention.query) }}</p>
+            <ul v-if="files.length" class="tp-pending-files">
+              <li v-for="(f, i) in files" :key="f.filename + i">
+                {{ f.filename }} <span class="tp-file-size">{{ sizeLabel(f.size) }}</span>
+                <button type="button" class="te-x" :aria-label="t('Remove %s', f.filename)" @click="removeFile(i)">
+                  <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+                </button>
+              </li>
+            </ul>
+            <div class="tp-compose-actions">
+              <label class="bd-btn tp-attach">
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                {{ t('Attach files') }}
+                <input ref="fileInput" type="file" multiple hidden @change="addFiles($event.target.files)" />
+              </label>
+              <span class="tp-hint">Ctrl / ⌘ + Enter</span>
+              <button class="bd-btn is-primary" type="submit" :disabled="sendingNote || (!note.trim() && !files.length)">
+                {{ sendingNote ? t('Adding note') : t('Add note') }}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Right: details / checklist / history -->
+      <aside class="tp-side" :aria-label="t('Ticket details')">
+        <div class="tp-side-actions">
+          <button class="tp-iconbtn is-boxed" type="button" :title="t('Copy link to this ticket')" :aria-label="t('Copy link to this ticket')" @click="copyLink">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <a
+            v-if="mode === 'drawer'"
+            class="tp-iconbtn is-boxed"
+            :href="api.boardTicketUrl(ticketId, true)"
+            target="_blank"
+            rel="noopener"
+            :title="t('Open as a page in a new tab')"
+            :aria-label="t('Open as a page in a new tab')"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <button v-if="mode === 'drawer'" class="tp-iconbtn" type="button" :title="t('Close (Esc)')" :aria-label="t('Close ticket')" @click="emit('close')">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <a v-else class="tp-iconbtn" :href="boardUrl" :title="t('Back to the board')" :aria-label="t('Back to the board')">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </a>
+        </div>
+
+        <div class="bd-seg is-track bd-seg-full" :class="{ 'is-three': checklistOn }" role="tablist">
+          <button type="button" role="tab" class="bd-seg-btn" :aria-selected="sideTab === 'details'" :aria-pressed="sideTab === 'details'" @click="sideTab = 'details'">{{ t('Details') }}</button>
+          <button v-if="checklistOn" type="button" role="tab" class="bd-seg-btn" :aria-selected="sideTab === 'checklist'" :aria-pressed="sideTab === 'checklist'" @click="sideTab = 'checklist'">
+            {{ t('Checklist') }}<span v-if="checklistProgress" class="tp-tab-count">{{ checklistProgress.done }}/{{ checklistProgress.total }}</span>
+            <span v-if="checklistOpen" class="tp-tab-dot" role="status" :aria-label="t('%s checklist items still open', checklistProgress.total - checklistProgress.done)"></span>
+          </button>
+          <button type="button" role="tab" class="bd-seg-btn" :aria-selected="sideTab === 'history'" :aria-pressed="sideTab === 'history'" @click="sideTab = 'history'">{{ t('History') }}</button>
+        </div>
+
+        <div v-if="sideTab === 'details'" class="tp-side-scroll">
+          <dl class="tp-plist">
+            <div class="tp-prop">
+              <dt><label for="tp-state">{{ t('State') }}</label></dt>
+              <dd>
+                <span class="tp-ghost-wrap has-dot" :class="`is-${toneOf(stateName)}`">
+                  <span class="tp-dot" aria-hidden="true"></span>
+                  <select id="tp-state" class="tp-ghost" :value="ticket.state_id" :disabled="savingField === 'state'" @change="changeState($event.target.value)">
+                    <option v-for="s in states" :key="s.id" :value="s.id">{{ label(s.name) }}</option>
+                  </select>
+                </span>
+              </dd>
+            </div>
+
+            <div class="tp-prop">
+              <dt><label for="tp-priority">{{ t('Priority') }}</label></dt>
+              <dd>
+                <span class="tp-ghost-wrap">
+                  <select id="tp-priority" class="tp-ghost" :class="{ 'is-high': isHigh }" :value="ticket.priority_id" :disabled="savingField === 'priority'" @change="changePriority($event.target.value)">
+                    <option v-for="(name, id) in priorities" :key="id" :value="Number(id)">{{ label(name) }}</option>
+                  </select>
+                </span>
+              </dd>
+            </div>
+
+            <div class="tp-prop">
+              <dt id="tp-reminder-label">{{ t('Reminder') }}</dt>
+              <dd ref="remindRoot" class="tp-remind">
+                <button
+                  type="button"
+                  class="tp-ghost-btn"
+                  :class="{ 'is-empty': !(isPending && ticket.pending_time) }"
+                  aria-labelledby="tp-reminder-label"
+                  :aria-expanded="remindOpen"
+                  :disabled="savingField === 'reminder'"
+                  @click="toggleRemind"
+                >{{ isPending && ticket.pending_time ? fmt(ticket.pending_time) : t('Set reminder') }}</button>
+                <div v-if="remindOpen" class="tp-pop" role="menu" @keydown.esc.stop="remindOpen = false">
+                  <button
+                    v-for="p in presets"
+                    :key="p.label"
+                    type="button"
+                    role="menuitem"
+                    class="tp-pop-item"
+                    @click="setReminder(p.at()); remindOpen = false"
+                  >
+                    <span>{{ t(p.label) }}</span>
+                    <span class="tp-pop-hint">{{ fmt(p.at()) }}</span>
+                  </button>
+                  <label class="tp-pop-custom">
+                    <span>{{ t('Pick a date and time') }}</span>
+                    <input
+                      class="tp-datetime"
+                      type="datetime-local"
+                      :value="isPending ? localValue : ''"
+                      @change="onCustomReminder($event); remindOpen = false"
+                    />
+                  </label>
+                  <p v-if="!isPending" class="tp-pop-note">{{ t('Setting a reminder moves the ticket to Pending reminder.') }}</p>
+                </div>
+              </dd>
+            </div>
+
+            <div class="tp-prop is-top">
+              <dt>{{ t('Group') }}</dt>
+              <dd>
+                <SearchSelect
+                  :value="ticket.group_id"
+                  :options="groupList"
+                  :placeholder="t('No group')"
+                  :search-label="t('Search groups')"
+                  :empty-text="t('No groups match')"
+                  :disabled="savingField === 'group'"
+                  @change="changeGroup"
+                />
+              </dd>
+            </div>
+
+            <div class="tp-prop is-top">
+              <dt>{{ t('Owner') }}</dt>
+              <dd>
+                <OwnerPicker
+                  :owner-id="ticket.owner_id"
+                  :group-id="ticket.group_id"
+                  :me-id="meId"
+                  :agents="agents"
+                  :disabled="savingField === 'owner'"
+                  @change="changeOwner"
+                />
+              </dd>
+            </div>
+
+            <div v-if="checklistOn" class="tp-prop">
+              <dt id="tp-checklist-label">{{ t('Checklist') }}</dt>
+              <dd>
+                <button
+                  type="button"
+                  class="tp-ghost-btn tp-cl-prop"
+                  :class="{ 'is-empty': !checklistProgress }"
+                  :aria-label="checklistProgress ? t('Checklist: %s of %s done. Open the checklist', checklistProgress.done, checklistProgress.total) : t('Checklist: none. Open the checklist')"
+                  @click="sideTab = 'checklist'"
+                >
+                  <template v-if="checklistProgress">
+                    <span class="cl-bar" aria-hidden="true"><span class="cl-bar-fill" :style="{ width: `${checklistProgress.pct}%` }"></span></span>
+                    <span class="tp-cl-count">{{ checklistProgress.done }}/{{ checklistProgress.total }}</span>
+                  </template>
+                  <template v-else>{{ checklistLoading ? t('Loading') : t('None') }}</template>
+                </button>
+              </dd>
+            </div>
+
+            <div class="tp-prop is-top">
+              <dt>{{ t('Tags') }}</dt>
+              <dd><TagEditor :tags="tagList" :busy="tagBusy" @add="onAddTag" @remove="onRemoveTag" /></dd>
+            </div>
+          </dl>
+
+          <section class="tp-person" :aria-label="t('Customer')">
+            <p class="tp-person-label">{{ t('Customer') }}</p>
+            <div class="tp-person-row">
+              <span class="tp-avatar is-customer is-small" aria-hidden="true">{{ initialsOf(userName(ticket.customer_id)) }}</span>
+              <div class="tp-person-text">
+                <strong>{{ userName(ticket.customer_id) || t('Unknown customer') }}</strong>
+                <a v-if="customer?.email" :href="`mailto:${customer.email}`">{{ customer.email }}</a>
+                <span v-if="orgName">{{ orgName }}</span>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="showMerge" class="tp-person">
+            <MergeBox :ticket="ticket" @merged="onMerged" @cancel="showMerge = false" @login="emit('login')" />
+          </section>
+        </div>
+
+        <div v-else-if="sideTab === 'checklist'" class="tp-side-scroll">
+          <ChecklistPanel
+            :ticket-id="ticketId"
+            :checklist="checklist"
+            :loading="checklistLoading"
+            :load-error="checklistError"
+            @update="onChecklistUpdate"
+            @created="onChecklistLinked"
+            @deleted="onChecklistLinked(null)"
+            @error="(text) => flash(text, true)"
+            @login="emit('login')"
+            @open="(id) => emit('open', id)"
+            @retry="loadChecklist"
+          />
+        </div>
+
+        <div v-else class="tp-side-scroll">
+          <HistoryList :entries="historyEntries" :users="historyUsers" :loading="historyLoading" />
+        </div>
+
+        <footer class="tp-side-foot">
+          <p class="tp-stamp">{{ t('Created %s', fmt(ticket.created_at)) }}<br />{{ t('Updated %s', fmt(ticket.updated_at)) }}</p>
+          <button v-if="!showMerge" type="button" class="tp-quiet" @click="showMerge = true; sideTab = 'details'">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 4v5a4 4 0 0 0 4 4h8M14 9l4 4-4 4M6 20v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            {{ t('Merge into another ticket') }}
+          </button>
+        </footer>
+      </aside>
+    </template>
+
+    <div v-if="notice" class="tp-notice" :class="{ 'is-error': notice.isError }" role="status">{{ notice.text }}</div>
+  </section>
+</template>

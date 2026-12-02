@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Live chat test page</title>
+  <style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; }</style>
+</head>
+<body>
+  <h1>Live chat test page</h1>
+  <p>This page plays the website visitor. Open it from a local web server (see the bridge README),
+     then use the chat button in the bottom right corner. Chats show up in the Teams channel.</p>
+  <p>Other languages: <a href="/fr/">Français</a> · <a href="/kr/">한국어</a>. The bot answers visitors in
+     the language of the page address (<code>/fr/</code>, <code>/kr/</code>).</p>
+  <p>If the button doesn't appear, nobody is online: post <b>@Live Chat online</b> in the channel.</p>
+
+  <script src="http://localhost:8080/assets/chat/chat-no-jquery.min.js"></script>
+  <script>
+    new ZammadChat({
+      chatId: 1,
+      host: 'ws://localhost:8080/ws',
+      title: '<strong>Chat</strong> with us!',
+      fontSize: '12px',
+      show: true,
+      debug: true,
+    });
+  </script>
+</body>
+</html>

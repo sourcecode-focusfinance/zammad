@@ -1,0 +1,354 @@
+// Thin client for Zammad's REST API.
+//
+// Auth: the board runs on the same site as Zammad, so the browser sends the
+// agent's existing Zammad session cookie (from SSO or password login).
+// Writes also need Zammad's CSRF token, which every response returns in the
+// `CSRF-Token` header; we keep the latest one.
+
+import { t } from './i18n.js'
+
+export const ZAMMAD_URL = (import.meta.env.VITE_ZAMMAD_URL || '').replace(/\/$/, '')
+
+let csrfToken = null
+
+export class NotLoggedIn extends Error {}
+
+async function request(method, path, body) {
+  const headers = { Accept: 'application/json' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (csrfToken && method !== 'GET') headers['X-CSRF-Token'] = csrfToken
+
+  const res = await fetch(path, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  const token = res.headers.get('CSRF-Token')
+  if (token) csrfToken = token
+
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`
+    try {
+      const data = await res.json()
+      message = data.error_human || data.error || message
+    } catch { /* not JSON */ }
+    // Zammad answers 403 "Authentication required" (not 401) when there is no session.
+    if (res.status === 401 || /authentication required/i.test(message)) {
+      throw new NotLoggedIn('Not logged in to Zammad')
+    }
+    throw new Error(message)
+  }
+  return res.status === 204 ? null : res.json()
+}
+
+export const currentUser = () => request('GET', '/api/v1/users/me')
+export const ticketStates = () => request('GET', '/api/v1/ticket_states')
+export const ticketPriorities = () => request('GET', '/api/v1/ticket_priorities')
+
+export async function groups() {
+  try {
+    return await request('GET', '/api/v1/groups')
+  } catch (e) {
+    if (e instanceof NotLoggedIn) throw e
+    return [] // agents without group read access: fall back to "Group #id"
+  }
+}
+
+// All tickets the agent can see, plus the users they reference (owners, customers).
+export async function tickets({ perPage = 100, maxPages = 10 } = {}) {
+  const tickets = {}
+  const users = {}
+  const organizations = {}
+  for (let page = 1; page <= maxPages; page++) {
+    const data = await request('GET', `/api/v1/tickets?full=true&per_page=${perPage}&page=${page}`)
+    Object.assign(tickets, data.assets?.Ticket || {})
+    Object.assign(users, data.assets?.User || {})
+    Object.assign(organizations, data.assets?.Organization || {})
+    if ((data.record_ids || []).length < perPage) break
+  }
+  return { tickets: Object.values(tickets), users, organizations }
+}
+
+export const updateTicket = (id, changes) => request('PUT', `/api/v1/tickets/${id}`, changes)
+
+// ----- new tickets (Zammad 7.2: TicketsController#create) ----------------------
+// payload: { title, group_id, customer_id, owner_id?, state_id, priority_id,
+//   pending_time?, shared_draft_id?, article?: { body, content_type, type: 'note', internal } }
+// Answers the new ticket (with id and number).
+export const createTicket = (payload) => request('POST', '/api/v1/tickets', payload)
+
+// Checklist items for a new ticket. Zammad creates the checklist if the ticket has
+// none (ChecklistItemsController#create_bulk). texts: ['Step one', 'Step two']
+export const createChecklistItems = (ticketId, texts) =>
+  request('POST', '/api/v1/checklist_items/create_bulk', {
+    ticket_id: ticketId,
+    items: texts.map((text) => ({ text, checked: false })),
+  })
+
+// ----- shared drafts for new tickets (TicketsSharedDraftStartsController) -----
+// Drafts belong to a group; every agent with "create" access to that group sees
+// them. Zammad deletes a draft when a ticket is created with its shared_draft_id.
+// List answers { shared_draft_ids, assets: { TicketSharedDraftStart: { id: { id, name, group_id, updated_at, updated_by_id } } } }.
+export async function sharedDrafts() {
+  const data = await request('GET', '/api/v1/tickets/shared_drafts')
+  const a = data?.assets || {}
+  const key = Object.keys(a).find((k) => /SharedDraftStart/.test(k))
+  const users = a.User || {}
+  return Object.values(key ? a[key] : {}).map((d) => ({
+    id: d.id,
+    name: d.name || '',
+    group_id: d.group_id,
+    updated_at: d.updated_at,
+    updated_by: users[d.updated_by_id] || null,
+  }))
+}
+// Answers { shared_draft_id, shared_draft_content: { title, body, ... } }
+export const sharedDraft = (id) => request('GET', `/api/v1/tickets/shared_drafts/${id}`)
+// form_id: Zammad attaches files uploaded under this id; we upload none, any fresh id works.
+const newFormId = () =>
+  (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`)
+export const createSharedDraft = ({ name, groupId, content }) =>
+  request('POST', '/api/v1/tickets/shared_drafts', { name, group_id: groupId, form_id: newFormId(), content })
+export const updateSharedDraft = (id, { name, groupId, content }) =>
+  request('PUT', `/api/v1/tickets/shared_drafts/${id}`, { name, group_id: groupId, form_id: newFormId(), content })
+export const deleteSharedDraft = (id) => request('DELETE', `/api/v1/tickets/shared_drafts/${id}`)
+
+export const ticketUrl = (id) => `${ZAMMAD_URL}/desktop/tickets/${id}`
+export const loginUrl = () => `${ZAMMAD_URL}/desktop/login`
+
+// ----- ticket detail ------------------------------------------------------
+
+// One ticket plus the users and organization it references.
+export async function ticketFull(id) {
+  const data = await request('GET', `/api/v1/tickets/${id}?full=true`)
+  const a = data.assets || {}
+  return {
+    ticket: a.Ticket?.[id] || a.Ticket?.[String(id)],
+    users: a.User || {},
+    organizations: a.Organization || {},
+  }
+}
+
+export const articles = (id) => request('GET', `/api/v1/ticket_articles/by_ticket/${id}?expand=true`)
+
+export async function tags(id) {
+  const data = await request('GET', `/api/v1/tags?object=Ticket&o_id=${id}`)
+  return data.tags || []
+}
+
+// Adds an internal note, optionally with files, to the ticket's conversation.
+// files: [{ filename, mimeType, data }] where data is base64 without the "data:" prefix.
+// contentType 'text/html' is needed for @mentions: Zammad reads <a data-mention-user-id="…">
+// links in the body and subscribes (and notifies) those agents.
+export const addNote = (ticketId, body, files = [], contentType = 'text/plain') =>
+  request('POST', '/api/v1/ticket_articles', {
+    ticket_id: ticketId,
+    body,
+    content_type: contentType,
+    type: 'note',
+    internal: true,
+    attachments: files.map((f) => ({ filename: f.filename, data: f.data, 'mime-type': f.mimeType })),
+  })
+
+// Users matching a search. Agents carry group_ids like { "1": ["full"] }.
+export const searchUsers = (query, limit = 100) =>
+  request('GET', `/api/v1/users/search?query=${encodeURIComponent(query || '*')}&limit=${limit}`)
+
+// Agents (users with group access), loaded once per page. Used for owners and @mentions.
+let agentsCache = null
+export function agents() {
+  if (!agentsCache) {
+    agentsCache = searchUsers('*', 500)
+      .then((list) => list.filter((u) => u.group_ids && Object.keys(u.group_ids).length))
+      .catch(() => {
+        agentsCache = null
+        return []
+      })
+  }
+  return agentsCache
+}
+
+// Tags
+export const searchTags = (term) => request('GET', `/api/v1/tag_search?term=${encodeURIComponent(term)}`)
+export const addTag = (ticketId, item) =>
+  request('POST', '/api/v1/tags/add', { object: 'Ticket', o_id: ticketId, item })
+export const removeTag = (ticketId, item) =>
+  request('DELETE', '/api/v1/tags/remove', { object: 'Ticket', o_id: ticketId, item })
+
+// History: { history: [...], assets: { User: {...} } }
+export const history = (ticketId) => request('GET', `/api/v1/ticket_history/${ticketId}`)
+
+// Ticket search (used to pick a merge target)
+export const searchTickets = (query, limit = 8) =>
+  request('GET', `/api/v1/tickets/search?query=${encodeURIComponent(query)}&limit=${limit}`)
+
+// Merge: moves the source ticket's conversation into the target and marks the source as merged.
+export const mergeTicket = (sourceId, targetNumber) =>
+  request('PUT', `/api/v1/ticket_merge/${sourceId}/${encodeURIComponent(targetNumber)}`)
+
+export const userProfileUrl = (userId) => `${ZAMMAD_URL}/#user/profile/${userId}`
+
+export const attachmentUrl = (ticketId, articleId, attachmentId) =>
+  `${ZAMMAD_URL}/api/v1/ticket_attachment/${ticketId}/${articleId}/${attachmentId}`
+
+// Pending states need a time. Default: tomorrow 09:00 local time.
+export function defaultPendingTime() {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  d.setHours(9, 0, 0, 0)
+  return d.toISOString()
+}
+
+// Board links: drawer on the board, or the ticket as its own page.
+export const boardTicketUrl = (id, page = false) => {
+  const u = new URL(window.location.href)
+  u.search = ''
+  u.hash = ''
+  u.searchParams.set('ticket', id)
+  if (page) u.searchParams.set('view', 'page')
+  return u.pathname + u.search
+}
+
+// ----- checklists (Zammad 7.2: config/routes/checklist.rb) -------------------
+// A ticket has at most one checklist (ticket.checklist_id). Items keep their
+// order in checklist.sorted_item_ids (ids as strings). An item whose text holds
+// a ticket reference such as "Ticket#31001" is linked to that ticket
+// (item.ticket_id); its checked state then follows the linked ticket (closed =
+// checked), so Zammad's own UI doesn't let agents check or edit it.
+
+// The admin setting "checklist" can turn the feature off; the API then answers
+// 403 "Not authorized". Read it from the session config once per page.
+let checklistSetting = null
+export function checklistEnabled() {
+  if (!checklistSetting) {
+    checklistSetting = request('GET', '/api/v1/signshow')
+      .then((data) => data?.config?.checklist !== false)
+      .catch((e) => {
+        checklistSetting = null
+        if (e instanceof NotLoggedIn) throw e
+        return true // unknown: try, and let the checklist calls report errors
+      })
+  }
+  return checklistSetting
+}
+
+// Turns a `{ id, assets }` answer (any `full=true` checklist or item call) into
+// { id, name, items: [{ id, text, checked, ticket_id }], tickets: { id: ticket } }.
+function parseChecklist(data, checklistId) {
+  const a = data?.assets || {}
+  const list = a.Checklist?.[checklistId] || a.Checklist?.[String(checklistId)]
+  if (!list) return null
+  if (list.ticket_inaccessible) throw new Error(t('You no longer have access to this checklist'))
+  const all = Object.values(a.ChecklistItem || a['Checklist::Item'] || {}).filter(
+    (i) => Number(i.checklist_id) === Number(list.id),
+  )
+  const order = (list.sorted_item_ids || []).map(String)
+  const pos = (i) => {
+    const p = order.indexOf(String(i.id))
+    return p === -1 ? order.length + i.id : p
+  }
+  return {
+    id: list.id,
+    name: list.name || '',
+    items: all
+      .sort((x, y) => pos(x) - pos(y))
+      .map((i) => ({ id: i.id, text: i.text || '', checked: !!i.checked, ticket_id: i.ticket_id || null })),
+    tickets: a.Ticket || {},
+  }
+}
+
+// One item out of a `{ id, assets }` item answer, plus the tickets it references.
+function parseItem(data) {
+  const a = data?.assets || {}
+  const items = a.ChecklistItem || a['Checklist::Item'] || {}
+  const i = items[data.id] || items[String(data.id)]
+  if (!i) return null
+  return {
+    item: { id: i.id, text: i.text || '', checked: !!i.checked, ticket_id: i.ticket_id || null },
+    tickets: a.Ticket || {},
+  }
+}
+
+export async function checklist(id) {
+  return parseChecklist(await request('GET', `/api/v1/checklists/${id}?full=true`), id)
+}
+// Empty checklist (no items, no name). Answers { id, assets }.
+export async function createChecklist(ticketId) {
+  const data = await request('POST', '/api/v1/checklists', { ticket_id: ticketId })
+  return parseChecklist(data, data.id)
+}
+// changes: { name } to rename, { sorted_item_ids: ['3', '1', '2'] } to reorder.
+export const updateChecklist = (id, changes) => request('PUT', `/api/v1/checklists/${id}`, changes)
+export const deleteChecklist = (id) => request('DELETE', `/api/v1/checklists/${id}`)
+
+export async function addChecklistItem(checklistId, text) {
+  return parseItem(await request('POST', '/api/v1/checklist_items?full=true', { checklist_id: checklistId, text }))
+}
+// changes: { text } or { checked }
+export async function updateChecklistItem(id, changes) {
+  return parseItem(await request('PUT', `/api/v1/checklist_items/${id}?full=true`, changes))
+}
+export const deleteChecklistItem = (id) => request('DELETE', `/api/v1/checklist_items/${id}`)
+
+// ----- checklist progress for many tickets at once ----------------------------
+// One GraphQL request (one alias per ticket) instead of one REST call per card.
+// GraphQL is Zammad's internal API, so if it refuses we fall back to REST.
+
+async function graphql(query, variables = {}) {
+  const data = await request('POST', '/graphql', { query, variables })
+  const firstError = data?.errors?.[0]?.message || ''
+  if (/authenticat/i.test(firstError) && !data?.data) throw new NotLoggedIn('Not logged in to Zammad')
+  if (!data?.data) throw new Error(firstError || 'GraphQL request failed')
+  return data.data // may be partial: tickets you can't read come back as null
+}
+
+// ----- translations (Zammad's own catalogue; public, no session needed) ---------
+
+// { cacheKey, translations: { source: target } }, or translations: null when
+// the cacheKey we already hold is still valid.
+export async function translations(locale, cacheKey = null) {
+  const d = await graphql(
+    'query BoardTranslations($locale: String!, $cacheKey: String) { translations(locale: $locale, cacheKey: $cacheKey) { isCacheStillValid cacheKey translations } }',
+    { locale, cacheKey },
+  )
+  const t = d.translations
+  return { cacheKey: t.cacheKey, translations: t.isCacheStillValid ? null : t.translations || {} }
+}
+
+// System language (Admin > Branding), used when the agent hasn't picked one.
+export async function systemLocale() {
+  const d = await graphql('query BoardLocaleDefault { applicationConfig { key value } }')
+  return d.applicationConfig.find((c) => c.key === 'locale_default')?.value || null
+}
+
+// tickets: [{ id, checklist_id }] -> { [ticketId]: { done, total } }
+export async function checklistProgress(tickets) {
+  const out = {}
+  const withList = tickets.filter((t) => t.checklist_id)
+  for (let i = 0; i < withList.length; i += 50) {
+    const chunk = withList.slice(i, i + 50)
+    const query = `query BoardChecklistProgress {${chunk
+      .map((t) => ` t${Number(t.id)}: ticketChecklist(ticketId: "gid://zammad/Ticket/${Number(t.id)}") { complete total }`)
+      .join('')} }`
+    try {
+      const data = await graphql(query)
+      for (const t of chunk) {
+        const c = data[`t${t.id}`]
+        if (c) out[t.id] = { done: c.complete, total: c.total }
+      }
+    } catch (e) {
+      if (e instanceof NotLoggedIn) throw e
+      await Promise.all(
+        chunk.map(async (t) => {
+          try {
+            const c = await checklist(t.checklist_id)
+            out[t.id] = { done: c.items.filter((it) => it.checked).length, total: c.items.length }
+          } catch { /* skip this card */ }
+        }),
+      )
+    }
+  }
+  return out
+}

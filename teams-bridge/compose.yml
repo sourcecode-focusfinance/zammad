@@ -1,0 +1,29 @@
+---
+#
+# Runs the Teams live chat bridge next to Zammad.
+#
+# Add it to the stack in the repo's .env:
+#   COMPOSE_FILE=docker-compose.yml:teams-bridge/compose.yml
+# Relative paths below resolve against the folder of docker-compose.yml.
+#
+services:
+  teams-bridge:
+    build: ./teams-bridge
+    restart: ${RESTART:-always}
+    env_file: ./teams-bridge/.env
+    environment:
+      # Talk to Zammad inside the stack. The origin must be the one Zammad is
+      #   configured for (http_type + fqdn), or the websocket login is refused.
+      ZAMMAD_URL: http://zammad-nginx:${NGINX_PORT:-8080}
+      ZAMMAD_ORIGIN: ${TEAMS_BRIDGE_ZAMMAD_ORIGIN:-http://localhost:8080}
+    volumes:
+      - teams-bridge-state:/app/state
+    ports:
+      # Teams calls https://<public host>/api/messages; put a tunnel or reverse proxy in front.
+      - "${TEAMS_BRIDGE_PORT:-3978}:3978"
+    depends_on:
+      - zammad-nginx
+
+volumes:
+  teams-bridge-state:
+    driver: local

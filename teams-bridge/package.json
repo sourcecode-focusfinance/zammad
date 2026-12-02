@@ -1,0 +1,22 @@
+{
+  "name": "zammad-teams-bridge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Lets support people answer Zammad live chats from Microsoft Teams.",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "e2e": "node scripts/e2e.js",
+    "package": "node scripts/package.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@microsoft/teams.api": "^2.2.1",
+    "@microsoft/teams.apps": "^2.2.1",
+    "@microsoft/teams.cards": "^2.2.1",
+    "ws": "^8.23.1"
+  }
+}
