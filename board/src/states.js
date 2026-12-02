@@ -10,7 +10,7 @@ export const isClosed = (s) => typeOf(s) === 'closed'
 export const isNew = (s) => typeOf(s) === 'new'
 export const isHidden = (s) => ['merged', 'removed'].includes(typeOf(s))
 
-const LANE_ORDER = ['new', 'open', 'pending reminder', 'pending action', 'closed']
+const LANE_ORDER = ['new', 'pending reminder', 'open', 'pending action', 'closed']
 export const laneRank = (s) => {
   const i = LANE_ORDER.indexOf(typeOf(s))
   return i === -1 ? LANE_ORDER.length : i

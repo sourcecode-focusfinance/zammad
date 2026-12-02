@@ -7,12 +7,12 @@ set -euo pipefail
 template=/opt/zammad/contrib/nginx/zammad.conf
 snippet="$(dirname "$0")/nginx-board.conf"
 
-if ! grep -q 'Focus board' "$template"; then
-  awk -v snip="$snippet" '
-    /^  location \/ \{/ && !done { while ((getline line < snip) > 0) print line; done = 1 }
-    { print }
-  ' "$template" > /tmp/zammad.conf
-  cat /tmp/zammad.conf > "$template"
-fi
+# Keep Zammad's original template once, and build from it on every start, so a
+#   changed nginx-board.conf takes effect on a plain restart too.
+[ -f "$template.orig" ] || cp "$template" "$template.orig"
+awk -v snip="$snippet" '
+  /^  location \/ \{/ && !done { while ((getline line < snip) > 0) print line; done = 1 }
+  { print }
+' "$template.orig" > "$template"
 
 exec /opt/zammad/bin/docker-entrypoint "$@"

@@ -1,46 +1,35 @@
 # Serving the board from Zammad's nginx
 
-The board is served at `/desktop/board/` by the `zammad-nginx` container and is
-the start page: a bare visit to the site (`/`, no `#route`) opens the board.
-Zammad's own pages (`/#dashboard`, `/#ticket/zoom/1`, `/desktop/...`) are
-unchanged.
+The board is served at `/board/` by the `zammad-nginx` container. Everything
+else, the start page `/` included, is Zammad as usual.
 
 - `nginx-start.sh` replaces the nginx container's entrypoint. It inserts
   `nginx-board.conf` into Zammad's nginx template, then runs Zammad's own
   entrypoint, which turns the template into the live config.
-- `nginx-board.conf` serves the build (mounted at `/opt/board`) and adds
-  `landing.js` to Zammad's start page (`/`) with `sub_filter`. It's a separate
-  file because Zammad's Content-Security-Policy blocks inline scripts.
-- `../public/landing.js` does the redirect in the browser, because nginx can't
-  see the `#route` part of an address.
+- `nginx-board.conf` serves the build (mounted at `/opt/board`).
 
-The board lives under `/desktop/` on purpose: when Zammad sends someone who isn't
-logged in to its login page, it picks the new (desktop) login page over the
-classic one only when the request came from a `/desktop/...` page.
+Someone who isn't logged in gets Zammad's classic login page (Zammad picks the
+new one only for `/desktop/...` pages); after logging in they come back to the board.
 
 ## Sign-in
 
 The board signs in through Zammad's OAuth provider (`/oauth/authorize`), so
 after logging in (password or SSO) Zammad sends the browser back to the board.
 
-1. Register the board as an OAuth app in Zammad (once per instance):
+Run `migration/scripts/run.sh 004` once per instance (again any time, it's
+idempotent). It creates or fixes the board's OAuth app in Zammad, with the redirect
+built from Zammad's own settings, and writes its client id to `board/.env.local`
+for the build. Zammad then skips its "Authorize" screen for that app
+(`migration/board/oauth_trusted_clients.rb`), no id to copy anywhere.
 
-   ```sh
-   docker compose exec zammad-railsserver bundle exec rails r '
-     a = Doorkeeper::Application.create!(name: "Focus board", scopes: "full", confidential: false,
-           redirect_uri: "https://support.focusfinance.bi/desktop/board/")
-     puts a.uid'
-   ```
-
-2. Put the printed id into `VITE_OAUTH_CLIENT_ID` (in `board/.env.production`)
-   and into `ZAMMAD_OAUTH_TRUSTED_CLIENT_IDS` in the repo's `.env`. The second
-   one skips Zammad's "Authorize" screen; see `migration/board/compose.yml`.
+If Zammad's `fqdn` setting isn't this machine's address (e.g. a local copy of
+production), set `BOARD_URL=http://localhost:8080/board/` in `migration/scripts/.env`.
 
 ## Build and start
 
 ```sh
 cd board
-BOARD_BASE=/desktop/board/ npm run build      # writes board/dist
+npm run build      # writes board/dist (served at /board/)
 cd ..
 docker compose up -d zammad-nginx zammad-railsserver
 ```

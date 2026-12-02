@@ -1144,9 +1144,9 @@ a { text-decoration: none; }
 /* ==========================================================================
  * Thin scrollbars: no track, a slim thumb that shows while you hover the area
  * ========================================================================== */
-::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar { width: 3px; height: 3px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 2px; }
 :hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fx-muted) 45%, transparent); }
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fx-muted) 70%, transparent); }
 @supports not selector(::-webkit-scrollbar) {

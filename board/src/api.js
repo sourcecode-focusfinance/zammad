@@ -336,7 +336,7 @@ export async function updateChecklistItem(id, changes) {
 export const deleteChecklistItem = (id) => request('DELETE', `/api/v1/checklist_items/${id}`)
 
 // ----- checklist progress for many tickets at once ----------------------------
-// One GraphQL request (one alias per ticket) instead of one REST call per card.
+// GraphQL requests (one alias per ticket, 5 per request) instead of one REST call per card.
 // GraphQL is Zammad's internal API, so if it refuses we fall back to REST.
 
 async function graphql(query, variables = {}) {
@@ -367,11 +367,15 @@ export async function systemLocale() {
 }
 
 // tickets: [{ id, checklist_id }] -> { [ticketId]: { done, total } }
+// Zammad allows at most 5 aliases per GraphQL query, so ask in batches of 5
+// (sent in parallel).
+const GQL_MAX_ALIASES = 5
 export async function checklistProgress(tickets) {
   const out = {}
   const withList = tickets.filter((t) => t.checklist_id)
-  for (let i = 0; i < withList.length; i += 50) {
-    const chunk = withList.slice(i, i + 50)
+  const chunks = []
+  for (let i = 0; i < withList.length; i += GQL_MAX_ALIASES) chunks.push(withList.slice(i, i + GQL_MAX_ALIASES))
+  await Promise.all(chunks.map(async (chunk) => {
     const query = `query BoardChecklistProgress {${chunk
       .map((t) => ` t${Number(t.id)}: ticketChecklist(ticketId: "gid://zammad/Ticket/${Number(t.id)}") { complete total }`)
       .join('')} }`
@@ -392,6 +396,6 @@ export async function checklistProgress(tickets) {
         }),
       )
     }
-  }
+  }))
   return out
 }
