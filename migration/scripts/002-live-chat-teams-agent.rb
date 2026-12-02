@@ -22,7 +22,10 @@ if !email || !password
   return
 end
 seats    = (ENV['TEAMS_BRIDGE_SEATS'].presence || 20).to_i
-group    = Group.find_by!(name: ENV['TEAMS_BRIDGE_GROUP'].presence || 'Users')
+group_name = ENV['TEAMS_BRIDGE_GROUP'].presence || 'Users'
+group      = Group.find_by(name: group_name) or
+  abort("group #{group_name.inspect} doesn't exist: set TEAMS_BRIDGE_GROUP in .env to one of " \
+        "#{Group.where(active: true).pluck(:name).map(&:inspect).join(', ')}")
 
 if !Setting.get('chat')
   Setting.set('chat', true)

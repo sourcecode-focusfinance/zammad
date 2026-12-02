@@ -18,7 +18,8 @@ scripts.each do |file|
   begin
     load file, true # own namespace per script: constants don't clash
   rescue SystemExit, StandardError => e
-    msg = e.is_a?(SystemExit) ? 'aborted' : "#{e.class}: #{e.message}"
+    # abort('...') raises SystemExit carrying its message.
+    msg = e.is_a?(SystemExit) ? e.message : "#{e.class}: #{e.message}"
     warn "!! #{name} failed: #{msg}"
     failed << name
   end
