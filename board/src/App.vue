@@ -114,6 +114,7 @@ async function onCreated({ ticket, checklistError }) {
 function onTicketUpdated(saved) {
   const t = tickets.value.find((x) => x.id === saved.id)
   if (t) Object.assign(t, saved)
+  else if (saved.number && saved.state_id) tickets.value.push(saved) // made from a comment
 }
 
 // ----- data loading -------------------------------------------------------

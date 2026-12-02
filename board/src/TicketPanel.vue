@@ -14,7 +14,8 @@ import TagEditor from './TagEditor.vue'
 import HistoryList from './HistoryList.vue'
 import ChecklistPanel from './ChecklistPanel.vue'
 import MergeBox from './MergeBox.vue'
-import { fmtDate, t, tName } from './i18n.js'
+import { stripQuoteHeadersHtml, stripQuoteHeadersText } from './quoteHeader.js'
+import { fmtAge, fmtDate, t, tName } from './i18n.js'
 import { isPending as isPendingState, toneOf, typeOf } from './states.js'
 
 const props = defineProps({
@@ -42,6 +43,7 @@ const tagBusy = ref(false)
 const notice = ref(null)
 const panel = ref(null)
 const threadEnd = ref(null)
+const scroller = ref(null) // the conversation's scroll area
 
 const sideTab = ref('details') // details | checklist | history
 const historyEntries = ref([])
@@ -75,6 +77,8 @@ async function load() {
     checklistOn.value = clOn
     if (!clOn && sideTab.value === 'checklist') sideTab.value = 'details'
     loadChecklist()
+    loadLinks()
+    scrollToLatest()
     if (sideTab.value === 'history') loadHistory()
   } catch (e) {
     if (e instanceof api.NotLoggedIn) emit('login')
@@ -145,6 +149,102 @@ function onChecklistLinked(checklistId) {
   emit('updated', { id: props.ticketId, checklist_id: checklistId })
 }
 
+// ----- linked tickets ---------------------------------------------------------
+// Parent first, then children, then plain links; each shown by title only.
+const links = ref([])
+async function loadLinks() {
+  try {
+    links.value = await api.ticketLinks(props.ticketId)
+  } catch (e) {
+    links.value = []
+    if (e instanceof api.NotLoggedIn) emit('login')
+  }
+}
+const linkGroups = computed(() => {
+  const out = []
+  for (const type of ['parent', 'child', 'normal']) {
+    const items = links.value.filter((l) => l.type === type).map((l) => l.ticket)
+    if (items.length) out.push({ type, items })
+  }
+  return out
+})
+const linkLabel = (type, n) =>
+  type === 'parent' ? (n > 1 ? t('Parent tickets') : t('Parent ticket'))
+    : type === 'child' ? (n > 1 ? t('Child tickets') : t('Child ticket'))
+      : t('Linked tickets')
+
+// ----- comment -> new ticket -----------------------------------------------------
+// The new ticket gets the comment as its first (internal) note, the same group
+// and customer, and becomes a child of this ticket.
+const splitId = ref(null) // article being turned into a ticket
+const splitTitle = ref('')
+const splitting = ref(false)
+const splitInput = ref(null)
+
+function plainText(a) {
+  if (a.content_type !== 'text/html') return a.body || ''
+  const div = document.createElement('div')
+  div.innerHTML = DOMPurify.sanitize((a.body || '').replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, '\n$&'))
+  return div.textContent || ''
+}
+async function startSplit(a) {
+  splitId.value = a.id
+  const first = plainText(a).split('\n').map((l) => l.trim()).find(Boolean) || ''
+  splitTitle.value = first.length > 80 ? `${first.slice(0, 79)}…` : first
+  await nextTick()
+  splitInput.value?.[0]?.focus() // ref inside v-for: an array
+}
+const cancelSplit = () => (splitId.value = null)
+
+async function createFromArticle(a) {
+  const title = splitTitle.value.trim()
+  if (!title || splitting.value) return
+  splitting.value = true
+  try {
+    const created = await api.createTicket({
+      title,
+      group_id: ticket.value.group_id,
+      customer_id: ticket.value.customer_id,
+      article: {
+        body: a.body || '',
+        content_type: a.content_type === 'text/html' ? 'text/html' : 'text/plain',
+        type: 'note',
+        internal: true,
+      },
+    })
+    splitId.value = null
+    emit('updated', created)
+    try {
+      await api.linkAsParent(ticket.value.number, created.id)
+      flash(t('Created #%s as a child of this ticket', created.number))
+    } catch (e) {
+      flash(t("Created #%s, but it wasn't linked: %s", created.number, e.message), true)
+    }
+    loadLinks()
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Ticket not created: %s', e.message), true)
+  } finally {
+    splitting.value = false
+  }
+}
+
+// Open on the latest comment. Images load later and push it down, so follow
+// them while the agent hasn't scrolled away from the bottom.
+async function scrollToLatest() {
+  await nextTick()
+  const el = scroller.value
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+  for (const img of el.querySelectorAll('.tp-content img')) {
+    if (img.complete) continue
+    const before = el.scrollHeight
+    img.addEventListener('load', () => {
+      if (before - el.scrollTop - el.clientHeight < 40) el.scrollTop = el.scrollHeight
+    }, { once: true })
+  }
+}
+
 onMounted(async () => {
   await load()
   await nextTick()
@@ -189,6 +289,11 @@ const isHigh = computed(() => /high/i.test(priorityName.value))
 const isLow = computed(() => /low/i.test(priorityName.value))
 const groupName = computed(() => groupOptions.value[ticket.value?.group_id] || '')
 
+// "5 min ago"; the full date shows on hover.
+const ago = (iso) => {
+  const age = fmtAge(iso)
+  return age === t('now') ? t('just now') : t('%s ago', age)
+}
 const fmt = (iso) => fmtDate(iso, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 const initialsOf = (text) =>
@@ -198,11 +303,14 @@ const senderName = (a) => (a.from || a.created_by || '').replace(/\s*<.*>$/, '')
 
 function bodyHtml(a) {
   if (a.content_type === 'text/html') {
-    return DOMPurify.sanitize(a.body || '', { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] })
+    const root = DOMPurify.sanitize(a.body || '', {
+      FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'], RETURN_DOM: true,
+    })
+    return stripQuoteHeadersHtml(root).innerHTML
   }
   const div = document.createElement('div')
-  div.textContent = a.body || ''
-  return div.innerHTML.replace(/\n/g, '<br>')
+  div.textContent = stripQuoteHeadersText(a.body || '')
+  return div.innerHTML.replace(/^―――$/gm, '<hr class="tp-quote-sep">').replace(/\n/g, '<br>')
 }
 
 const fromCustomer = (a) => a.sender === 'Customer'
@@ -462,7 +570,7 @@ async function copyLink() {
 
         </header>
 
-        <div class="tp-scroll">
+        <div ref="scroller" class="tp-scroll">
           <h2 class="tp-label">{{ t('Conversation') }} · {{ thread.length }}</h2>
           <ol class="tp-thread">
             <li
@@ -475,18 +583,19 @@ async function copyLink() {
               <div class="tp-bubble">
                 <div class="tp-bubble-head">
                   <strong>{{ senderName(a) || a.sender }}</strong>
-                  <span v-if="a.internal" class="tp-kind">
-                    <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-                    {{ t('Internal note') }}
-                  </span>
-                  <span v-else class="tp-kind">
-                    <svg v-if="a.type === 'phone'" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-                    <svg v-else-if="a.type === 'email'" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m3 7 9 6 9-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-                    {{ typeLabel(a) }}
-                  </span>
+                  <time class="tp-ago" :datetime="a.created_at" :title="fmt(a.created_at)">{{ ago(a.created_at) }}</time>
                   <span v-if="a.to" class="tp-to">{{ t('to %s', a.to) }}</span>
                   <span v-else-if="fromCustomer(a) && groupName" class="tp-to" :title="groupShort.path">{{ t('to %s', groupShort.last) }}<span v-if="groupShort.parent" class="tp-group-parent">{{ groupShort.parent }}</span></span>
-                  <time class="tp-when" :datetime="a.created_at">{{ fmt(a.created_at) }}</time>
+                  <button
+                    v-if="a.sender !== 'System'"
+                    type="button"
+                    class="tp-quiet tp-split-btn"
+                    :title="t('Create a ticket from this comment')"
+                    @click="startSplit(a)"
+                  >
+                    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                    {{ t('Make ticket') }}
+                  </button>
                 </div>
                 <div class="tp-content" v-html="bodyHtml(a)"></div>
                 <ul v-if="a.attachments?.length" class="tp-files">
@@ -497,6 +606,24 @@ async function copyLink() {
                     </a>
                   </li>
                 </ul>
+                <form v-if="splitId === a.id" class="tp-split" @submit.prevent="createFromArticle(a)" @keydown.esc.stop="cancelSplit">
+                  <label class="tp-split-label" :for="`tp-split-${a.id}`">{{ t('New ticket from this comment') }}</label>
+                  <input
+                    :id="`tp-split-${a.id}`"
+                    ref="splitInput"
+                    v-model="splitTitle"
+                    class="tp-split-input"
+                    :placeholder="t('Title')"
+                    :disabled="splitting"
+                  />
+                  <div class="tp-split-actions">
+                    <span class="tp-hint">{{ t('Same group and customer, linked as a child') }}</span>
+                    <button type="button" class="bd-btn" :disabled="splitting" @click="cancelSplit">{{ t('Cancel') }}</button>
+                    <button type="submit" class="bd-btn is-primary" :disabled="splitting || !splitTitle.trim()">
+                      {{ splitting ? t('Creating') : t('Create ticket') }}
+                    </button>
+                  </div>
+                </form>
               </div>
             </li>
             <li ref="threadEnd" class="tp-thread-end" aria-hidden="true"></li>
@@ -727,6 +854,20 @@ async function copyLink() {
                 <span v-if="orgName">{{ orgName }}</span>
               </div>
             </div>
+          </section>
+
+          <section v-for="g in linkGroups" :key="g.type" class="tp-person tp-links" :aria-label="linkLabel(g.type, g.items.length)">
+            <p class="tp-person-label">{{ linkLabel(g.type, g.items.length) }}</p>
+            <ul class="tp-link-list">
+              <li v-for="lt in g.items" :key="lt.id">
+                <a
+                  class="tp-link"
+                  :href="api.boardTicketUrl(lt.id, mode === 'page')"
+                  :title="`#${lt.number} ${lt.title}`"
+                  @click.exact.prevent="emit('open', lt.id)"
+                >{{ lt.title || `#${lt.number}` }}</a>
+              </li>
+            </ul>
           </section>
 
           <section v-if="showMerge" class="tp-person">

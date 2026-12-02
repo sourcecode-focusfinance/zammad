@@ -235,6 +235,28 @@ export const searchTickets = (query, limit = 8) =>
 export const mergeTicket = (sourceId, targetNumber) =>
   request('PUT', `/api/v1/ticket_merge/${sourceId}/${encodeURIComponent(targetNumber)}`)
 
+// ----- links between tickets (LinksController) --------------------------------
+// Answers [{ type: 'parent' | 'child' | 'normal', ticket }] where `type` says what
+// the OTHER ticket is to this one (Zammad's Link.list already flips the side).
+export async function ticketLinks(ticketId) {
+  const data = await request('GET', `/api/v1/links?link_object=Ticket&link_object_value=${ticketId}`)
+  const found = data?.assets?.Ticket || {}
+  return (data?.links || [])
+    .filter((l) => l.link_object === 'Ticket')
+    .map((l) => ({ type: l.link_type, ticket: found[l.link_object_value] || found[String(l.link_object_value)] }))
+    .filter((l) => l.ticket)
+}
+
+// Makes the ticket with number `parentNumber` the parent of ticket `childId`.
+export const linkAsParent = (parentNumber, childId) =>
+  request('POST', '/api/v1/links/add', {
+    link_type: 'parent',
+    link_object_source: 'Ticket',
+    link_object_source_number: parentNumber,
+    link_object_target: 'Ticket',
+    link_object_target_value: childId,
+  })
+
 export const userProfileUrl = (userId) => `${ZAMMAD_URL}/#user/profile/${userId}`
 
 export const attachmentUrl = (ticketId, articleId, attachmentId) =>
