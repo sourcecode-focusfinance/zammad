@@ -16,7 +16,7 @@ the submodule there to deploy). Locally: list them in `COMPOSE_FILE` instead.
 | --- | --- | --- |
 | `zammad-migrate` | every `up`, once Zammad's own `zammad-init` is done | runs `scripts/NNN-*.rb` in order, then exits |
 | `zammad-board-build` | every `up` | builds `board/` into the `board-dist` volume, then exits |
-| `zammad-nginx` | always | Zammad, plus the board at `/board/` (`nginx/`) |
+| `zammad-nginx` | always | Zammad, plus the board at `/board` (`nginx/`) |
 | `initializers/` | every Zammad boot (railsserver, scheduler, websocket) | board sign-in without "Authorize"; email links to the board |
 
 Scripts (`scripts/`), all idempotent:
@@ -72,7 +72,7 @@ TEAMS_BOT_TENANT_ID=...
 # TEAMS_AWAY_AFTER_SECONDS=120  TEAMS_AWAY_IDLE_SECONDS=120  TEAMS_PRESENCE_CHECK=true
 # TEAMS_DEFAULT_LANGUAGE=en  TEAMS_GREETING=on  TEAMS_START_ONLINE=true  TEAMS_TICKET_GROUP=Users
 # TEAMS_BRIDGE_SEATS=20  TEAMS_BRIDGE_GROUP=Users       chat seats / transcript group (002)
-# BOARD_URL=http://localhost:8080/board/                when fqdn isn't this machine's address
+# BOARD_URL=http://localhost:8080/board                 when fqdn isn't this machine's address
 ```
 
 `COMPOSE_FILE` is for running this folder on its own (locally). Production runs

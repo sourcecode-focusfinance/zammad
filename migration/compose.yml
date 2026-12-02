@@ -2,7 +2,7 @@
 # This instance's additions to Zammad, all applied by `docker compose up`:
 #   - zammad-migrate      runs migration/scripts/*.rb (settings, bridge account, board OAuth app)
 #   - zammad-board-build  builds the board (board/) into the board-dist volume
-#   - zammad-nginx        serves that build at /board/
+#   - zammad-nginx        serves that build at /board
 #   - Rails initializers  board sign-in without "Authorize", email links to the board
 #
 # Add to COMPOSE_FILE in the repo's .env. Settings: migration/README.md
@@ -66,7 +66,7 @@ services:
       - board-dist:/app/dist
       - board-npm-cache:/root/.npm
 
-  # Zammad's nginx, plus /board/ (migration/nginx/board.conf). nginx doesn't
+  # Zammad's nginx, plus /board (migration/nginx/board.conf). nginx doesn't
   #   wait for the build: Zammad stays up even if the board fails to build.
   zammad-nginx:
     entrypoint: ["/bin/bash", "/opt/board-nginx/nginx-start.sh"]

@@ -3,13 +3,14 @@
 # Finds the board's OAuth app (by name, or by a redirect to .../board/), creates
 # it if there is none, and makes it what the board needs:
 #   - client id "focus-board", the id the board is built with (board/src/api.js)
-#   - redirect to the board, built from Zammad's own settings (http_type + fqdn),
-#     added next to any redirects the app already has (e.g. the dev server)
+#   - redirect to the board (with and without the trailing slash), built from
+#     Zammad's own settings (http_type + fqdn), added next to any redirects the
+#     app already has (e.g. the dev server)
 #   - public client (no secret: the board runs in the browser), scope "full"
 # migration/initializers/board_oauth.rb then skips the "Authorize" screen for it.
 #
 # Optional (repo .env):
-#   BOARD_URL             board address (default: <http_type>://<fqdn>/board/)
+#   BOARD_URL             board address (default: <http_type>://<fqdn>/board)
 #   BOARD_OAUTH_APP_NAME  app name (default: "Focus Finance Support Board")
 #
 # Idempotent: safe to run again.
@@ -17,12 +18,13 @@
 CLIENT_ID = 'focus-board'
 
 name = ENV['BOARD_OAUTH_APP_NAME'].presence || 'Focus Finance Support Board'
-url  = (ENV['BOARD_URL'].presence || '#{config.http_type}://#{config.fqdn}/board/')
+url  = (ENV['BOARD_URL'].presence || '#{config.http_type}://#{config.fqdn}/board')
          .gsub('#{config.http_type}', Setting.get('http_type').to_s)
          .gsub('#{config.fqdn}', Setting.get('fqdn').to_s)
+url  = url.chomp('/')
 path = URI(url).path
 
-board_redirect = ->(app) { app.redirect_uri.to_s.split.any? { |u| (URI(u).path rescue nil) == path } }
+board_redirect = ->(app) { app.redirect_uri.to_s.split.any? { |u| (URI(u).path rescue nil)&.chomp('/') == path } }
 
 app = Doorkeeper::Application.find_by(uid: CLIENT_ID) ||
       Doorkeeper::Application.find_by(name: name) ||
@@ -30,7 +32,7 @@ app = Doorkeeper::Application.find_by(uid: CLIENT_ID) ||
       Doorkeeper::Application.new(name: name)
 
 was_new   = app.new_record?
-redirects = (app.redirect_uri.to_s.split | [url]).join("\n")
+redirects = (app.redirect_uri.to_s.split | [url, "#{url}/"]).join("\n")
 app.assign_attributes(uid: CLIENT_ID, redirect_uri: redirects, confidential: false, scopes: 'full')
 
 if app.changed?

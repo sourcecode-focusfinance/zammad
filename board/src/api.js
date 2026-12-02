@@ -143,7 +143,9 @@ export function signIn() {
   sessionStorage.setItem(RETURN_KEY + state, pathname + search + hash)
   const q = new URLSearchParams({
     client_id: OAUTH_CLIENT_ID,
-    redirect_uri: window.location.origin + import.meta.env.BASE_URL,
+    // Back to the board's own page (/board; /board/ on the dev server): Zammad's
+    // OAuth app must list it, see migration/scripts/003-board-oauth-app.rb.
+    redirect_uri: window.location.origin + window.location.pathname,
     response_type: 'code',
     scope: 'full',
     state,

@@ -6,7 +6,7 @@
 # The emails show an "Open ticket" button instead of the "View this in ..." text
 # link. This writes Zammad's supported template overrides (<locale>.<format>.erb.custom,
 # picked before the stock file) with those links pointing at the board:
-#   https://<fqdn>/board/?ticket=<id>&view=page
+#   https://<fqdn>/board?ticket=<id>&view=page
 #
 # Runs when Rails boots, in every container that has migration/initializers
 # mounted (railsserver, scheduler, websocket: see migration/compose.yml). The
@@ -16,7 +16,7 @@
 # recreate those containers.
 #
 # Optional (repo .env):
-#   BOARD_URL  board address (default: #{config.http_type}://#{config.fqdn}/board/)
+#   BOARD_URL  board address (default: #{config.http_type}://#{config.fqdn}/board)
 #              #{...} placeholders are filled in by Zammad when the email is sent.
 
 module FocusBoardEmailLinks
@@ -61,7 +61,7 @@ module FocusBoardEmailLinks
 end
 
 begin
-  FocusBoardEmailLinks.apply(ENV['BOARD_URL'].presence || '#{config.http_type}://#{config.fqdn}/board/')
+  FocusBoardEmailLinks.apply((ENV['BOARD_URL'].presence || '#{config.http_type}://#{config.fqdn}/board').chomp('/'))
 rescue => e
   # Never keep Zammad from starting over this.
   Rails.logger.error "board email links: #{e.class}: #{e.message}"
