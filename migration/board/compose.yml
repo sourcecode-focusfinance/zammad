@@ -1,0 +1,19 @@
+#
+# Board sign-in through Zammad's OAuth provider without the consent screen.
+# Add to COMPOSE_FILE in the repo's .env, then: docker compose up -d zammad-railsserver
+#
+services:
+  zammad-railsserver:
+    environment:
+      # Client ids of the board's OAuth app(s), comma-separated.
+      ZAMMAD_OAUTH_TRUSTED_CLIENT_IDS: ${ZAMMAD_OAUTH_TRUSTED_CLIENT_IDS:-}
+    volumes:
+      - ./migration/board/oauth_trusted_clients.rb:/opt/zammad/config/initializers/zz_oauth_trusted_clients.rb:ro
+
+  # Serve the board's build at /desktop/board/ and make it the start page.
+  # Build first: see board/deploy/README.md
+  zammad-nginx:
+    entrypoint: ["/bin/bash", "/opt/board-deploy/nginx-start.sh"]
+    volumes:
+      - ./board/deploy:/opt/board-deploy:ro
+      - ./board/dist:/opt/board:ro

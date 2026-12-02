@@ -92,11 +92,11 @@ Run the instance scripts. `002` turns live chat on and creates the agent account
 the bridge logs in as:
 
 ```sh
-local/scripts/run.sh 002
+migration/scripts/run.sh 002
 ```
 
 Copy `.env.example` to `.env`. Then set `ZAMMAD_PASSWORD` to the same value as
-`TEAMS_BRIDGE_PASSWORD` in `local/scripts/.env`.
+`TEAMS_BRIDGE_PASSWORD` in `migration/scripts/.env`.
 
 ### 2. A public HTTPS address for the bot
 

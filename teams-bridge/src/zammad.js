@@ -191,7 +191,7 @@ export class ZammadAgent extends EventEmitter {
     switch (event) {
       case 'chat_status_agent': {
         if (data.state === 'chat_disabled') {
-          this.log.error?.('zammad: live chat is turned off (run local/scripts/run.sh 002)');
+          this.log.error?.('zammad: live chat is turned off (run migration/scripts/run.sh 002)');
           return;
         }
         const waiting = (data.waiting_chat_session_list ?? [])

@@ -6,10 +6,9 @@ import TicketPanel from './TicketPanel.vue'
 import CreateTicket from './CreateTicket.vue'
 import GroupFilter from './GroupFilter.vue'
 import { fmtTime, t, tName, useUserLocale } from './i18n.js'
+import { isClosed, isHidden, isPending, laneRank, toneOf as stateTone } from './states.js'
 
 const REFRESH_MS = 20000
-const COLUMN_ORDER = ['new', 'open', 'pending reminder', 'pending close', 'closed']
-const HIDDEN_STATES = ['merged', 'removed']
 const CLOSED_LIMIT = 25
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -48,6 +47,7 @@ const theme = ref(document.documentElement.dataset.theme || '')
 // ----- ticket detail (URL: ?ticket=ID = pop-up over the board; &view=page = the ticket page) -----
 const openId = ref(null)
 const pageMode = ref(false)
+api.finishSignIn() // back from Zammad's sign-in: clean the URL before reading it
 function readUrl() {
   const q = new URLSearchParams(window.location.search)
   openId.value = Number(q.get('ticket')) || null
@@ -180,12 +180,8 @@ onBeforeUnmount(() => window.removeEventListener('focus', recheckUser))
 // ----- derived view -------------------------------------------------------
 
 const columns = computed(() => {
-  const visible = states.value.filter((s) => s.active && !HIDDEN_STATES.includes(s.name))
-  const rank = (s) => {
-    const i = COLUMN_ORDER.indexOf(s.name)
-    return i === -1 ? COLUMN_ORDER.length : i
-  }
-  return [...visible].sort((a, b) => rank(a) - rank(b) || a.id - b.id)
+  const visible = states.value.filter((s) => s.active && !isHidden(s))
+  return [...visible].sort((a, b) => laneRank(a) - laneRank(b) || a.id - b.id)
 })
 
 function userName(id) {
@@ -242,7 +238,7 @@ const byState = computed(() => {
 
 function visibleIn(col) {
   const list = byState.value[col.id] || []
-  return col.name === 'closed' ? list.slice(0, CLOSED_LIMIT) : list
+  return isClosed(col) ? list.slice(0, CLOSED_LIMIT) : list
 }
 
 const counts = computed(() => {
@@ -255,16 +251,15 @@ const counts = computed(() => {
 })
 
 // Board lanes: pending is grey. The ticket page uses indigo for pending.
-const toneOf = (name) =>
-  name === 'new' ? 'blue' : name === 'open' ? 'amber' : name === 'closed' ? 'green' : 'grey'
-const pageTone = (name) => (name.startsWith('pending') ? 'indigo' : toneOf(name))
+const toneOf = (s) => stateTone(s, { pendingTone: 'grey' })
+const pageTone = (s) => stateTone(s)
 const label = tName // state names in the agent's language
 
 // Share of (filtered) tickets per state, for the flow bar.
 const flow = computed(() => {
   const total = filtered.value.length
   return columns.value
-    .map((c) => ({ id: c.id, name: c.name, tone: toneOf(c.name), n: (byState.value[c.id] || []).length }))
+    .map((c) => ({ id: c.id, name: c.name, tone: toneOf(c), n: (byState.value[c.id] || []).length }))
     .filter((s) => s.n > 0)
     .map((s) => ({ ...s, pct: total ? (s.n / total) * 100 : 0 }))
 })
@@ -295,9 +290,6 @@ function onGlobalKey(e) {
 window.addEventListener('keydown', onGlobalKey)
 
 const boardHome = window.location.pathname
-
-const initials = (u) =>
-  [u?.firstname, u?.lastname].filter(Boolean).map((p) => p[0]).join('').toUpperCase() || '?'
 
 const refreshing = ref(false)
 async function manualRefresh() {
@@ -345,7 +337,7 @@ async function onDrop(e, col) {
   if (!tk || tk.state_id === col.id) return
 
   const changes = { state_id: col.id }
-  if (col.name.startsWith('pending')) {
+  if (isPending(col)) {
     changes.pending_time = api.defaultPendingTime()
   }
 
@@ -414,10 +406,9 @@ const syncLabel = computed(() =>
       <button class="pg-icon" type="button" :title="t('Switch light or dark')" :aria-label="t('Switch light or dark')" @click="toggleTheme">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
       </button>
-      <template v-if="me">
-        <span class="pg-me-name">{{ me.firstname }} {{ me.lastname }}</span>
-        <span class="pg-me" :title="me.email">{{ initials(me) }}</span>
-      </template>
+      <a class="pg-icon pg-zammad" :href="api.zammadHomeUrl()" :title="t('Open Zammad')" :aria-label="t('Open Zammad')">
+        <img :src="api.zammadLogoUrl()" alt="" width="20" height="17" />
+      </a>
     </div>
   </header>
 
@@ -428,10 +419,9 @@ const syncLabel = computed(() =>
       <section v-if="status === 'login'" class="bd-center">
         <div class="bd-gate">
           <h2>{{ t('Sign in to Zammad to see this ticket') }}</h2>
-          <p>{{ t('The board uses your Zammad session, including single sign-on. Sign in, then come back to this tab.') }}</p>
+          <p>{{ api.canSignInHere() ? t('The board uses your Zammad session, including single sign-on. Sign in and you will come straight back here.') : t('The board uses your Zammad session, including single sign-on. Sign in, then come back to this tab.') }}</p>
           <div class="bd-gate-actions">
-            <a class="bd-btn is-primary" :href="api.loginUrl()" target="_blank" rel="noopener">{{ t('Sign in to Zammad') }}</a>
-            <button class="bd-btn" type="button" @click="loadAll">{{ t('Reload') }}</button>
+            <button class="bd-btn is-primary" type="button" @click="api.signIn()">{{ t('Sign in') }}</button>
           </div>
         </div>
       </section>
@@ -457,7 +447,7 @@ const syncLabel = computed(() =>
             >{{ t(f.label) }} · {{ counts[f.id] }}</button>
           </div>
           <div class="pg-listscroll">
-            <section v-for="g in listGroups" :key="g.id" class="pg-listgroup" :class="`is-${pageTone(g.name)}`">
+            <section v-for="g in listGroups" :key="g.id" class="pg-listgroup" :class="`is-${pageTone(g)}`">
               <h2 class="pg-listhead"><span class="pg-listdot"></span>{{ label(g.name) }} <span class="pg-listcount">{{ g.tickets.length }}</span></h2>
               <TicketCard
                 v-for="tk in g.tickets"
@@ -469,7 +459,7 @@ const syncLabel = computed(() =>
                 :group="groupNames[tk.group_id] || t('Group %s', tk.group_id)"
                 :priority="priorities[tk.priority_id] || ''"
                 :checklist="progress[tk.id]"
-                :pending="g.name.startsWith('pending')"
+                :pending="isPending(g)"
                 :selected="openId === tk.id"
                 @open="openTicket(tk.id)"
               />
@@ -504,10 +494,9 @@ const syncLabel = computed(() =>
       <section v-if="status === 'login'" class="bd-center">
         <div class="bd-gate">
           <h2>{{ t('Sign in to Zammad to see the board') }}</h2>
-          <p>{{ t('The board uses your Zammad session, including single sign-on. Sign in, then come back to this tab.') }}</p>
+          <p>{{ api.canSignInHere() ? t('The board uses your Zammad session, including single sign-on. Sign in and you will come straight back here.') : t('The board uses your Zammad session, including single sign-on. Sign in, then come back to this tab.') }}</p>
           <div class="bd-gate-actions">
-            <a class="bd-btn is-primary" :href="api.loginUrl()" target="_blank" rel="noopener">{{ t('Sign in to Zammad') }}</a>
-            <button class="bd-btn" type="button" @click="loadAll">{{ t('Reload board') }}</button>
+            <button class="bd-btn is-primary" type="button" @click="api.signIn()">{{ t('Sign in') }}</button>
           </div>
         </div>
       </section>
@@ -558,7 +547,7 @@ const syncLabel = computed(() =>
             v-for="col in columns"
             :key="col.id"
             class="bd-lane"
-            :class="[`is-${toneOf(col.name)}`, { 'is-target': dropTarget === col.id && draggingTicket && draggingTicket.state_id !== col.id, 'is-dragging': dragging }]"
+            :class="[`is-${toneOf(col)}`, { 'is-target': dropTarget === col.id && draggingTicket && draggingTicket.state_id !== col.id, 'is-dragging': dragging }]"
             :aria-label="`${label(col.name)}, ${t('%s tickets', (byState[col.id] || []).length)}`"
             @dragover.prevent="dropTarget = col.id"
             @dragleave="onLaneLeave"
@@ -568,7 +557,7 @@ const syncLabel = computed(() =>
               <h2>{{ label(col.name) }}</h2>
               <span class="bd-lane-count">{{ (byState[col.id] || []).length }}</span>
               <button
-                v-if="col.name !== 'closed'"
+                v-if="!isClosed(col)"
                 type="button"
                 class="bd-lane-add"
                 :title="t('New ticket in %s', label(col.name))"
@@ -601,7 +590,7 @@ const syncLabel = computed(() =>
                 {{ t('Move to %s', label(col.name)) }}
               </p>
               <p v-else-if="!(byState[col.id] || []).length" class="bd-lane-empty">{{ t('No tickets') }}</p>
-              <p v-if="col.name === 'closed' && (byState[col.id] || []).length > CLOSED_LIMIT" class="bd-lane-empty">
+              <p v-if="isClosed(col) && (byState[col.id] || []).length > CLOSED_LIMIT" class="bd-lane-empty">
                 {{ t('%s older closed tickets not shown', byState[col.id].length - CLOSED_LIMIT) }}
               </p>
             </div>

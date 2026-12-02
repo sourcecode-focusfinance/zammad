@@ -7,3 +7,10 @@ docker-compose.override.yml
 
 # Focus Finance: bind-mounted data, see docker-compose.override.yml
 /data/
+
+# Instance migrations are committed, their secrets are not.
+/migration/**/.env
+/migration/**/.env.*
+
+# macOS Finder files
+.DS_Store

@@ -139,18 +139,7 @@ a { text-decoration: none; }
   cursor: pointer;
 }
 .pg-icon:hover { background: var(--fx-surface-2); color: var(--fx-text); }
-.pg-me-name { font-size: 0.875rem; color: var(--fx-text-2); }
-.pg-me {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--fx-primary);
-  color: #fff;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
+.pg-zammad img { display: block; width: 20px; height: auto; }
 
 /* Page ------------------------------------------------------------------- */
 .bd-main {
@@ -1100,7 +1089,6 @@ a { text-decoration: none; }
   .pg-split { grid-template-columns: minmax(0, 1fr); }
   .pg-listpane { display: none; }
   .pg-search { flex-basis: 360px; }
-  .pg-me-name { display: none; }
 }
 @media (max-width: 760px) {
   .tp { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }

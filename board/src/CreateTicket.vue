@@ -13,6 +13,7 @@ import SearchSelect from './SearchSelect.vue'
 import { groupParts } from './format.js'
 import { agentName, htmlToText, useMentions } from './useMentions.js'
 import { fmtDate, fmtTime, t, tName } from './i18n.js'
+import { isNew, isPending, toneOf } from './states.js'
 
 const props = defineProps({
   me: { type: Object, required: true }, // current user (id, group_ids)
@@ -47,14 +48,12 @@ const groupList = computed(() =>
 const groupLabel = (id) => groupParts(groupById.value[id]?.name || '').path || t('Group %s', id)
 
 const label = tName // state / priority names in the agent's language
-const toneOf = (name = '') =>
-  name === 'new' ? 'blue' : name === 'open' ? 'amber' : name === 'closed' ? 'green' : name.startsWith('pending') ? 'indigo' : 'grey'
 const priorityList = computed(() =>
   Object.entries(props.priorities).map(([id, name]) => ({ id: Number(id), name: label(name), raw: name })),
 )
 
 const defaultStateId = () =>
-  props.initialStateId || props.states.find((s) => s.name === 'new')?.id || props.states[0]?.id || null
+  props.initialStateId || props.states.find(isNew)?.id || props.states[0]?.id || null
 const defaultPriorityId = () =>
   priorityList.value.find((p) => /normal/i.test(p.raw))?.id || priorityList.value[1]?.id || priorityList.value[0]?.id || null
 
@@ -94,7 +93,8 @@ const titleEl = ref(null)
 const textEl = ref(null)
 const addEl = ref(null)
 
-const stateName = computed(() => props.states.find((s) => s.id === stateId.value)?.name || '')
+const currentState = computed(() => props.states.find((s) => s.id === stateId.value))
+const stateName = computed(() => currentState.value?.name || '')
 const isHigh = computed(() => /high/i.test(props.priorities[priorityId.value] || ''))
 const canCreate = computed(() => !!title.value.trim() && !!groupId.value && !creating.value)
 const hasContent = computed(() => !!(title.value.trim() || text.value.trim() || items.value.some((i) => i.text.trim()) || newItem.value.trim()))
@@ -436,7 +436,7 @@ async function create() {
     priority_id: priorityId.value,
   }
   if (ownerId.value && ownerId.value !== 1) payload.owner_id = ownerId.value
-  if (stateName.value.startsWith('pending')) payload.pending_time = api.defaultPendingTime()
+  if (isPending(currentState.value)) payload.pending_time = api.defaultPendingTime()
   const body = text.value.trim()
   if (body || files.value.length) {
     payload.article = {
@@ -623,7 +623,7 @@ onBeforeUnmount(() => {
             <div class="tp-prop">
               <dt><label for="ct-state">{{ t('State') }}</label></dt>
               <dd>
-                <span class="tp-ghost-wrap has-dot" :class="`is-${toneOf(stateName)}`">
+                <span class="tp-ghost-wrap has-dot" :class="`is-${toneOf(currentState)}`">
                   <span class="tp-dot" aria-hidden="true"></span>
                   <select id="ct-state" v-model="stateId" class="tp-ghost">
                     <option v-for="st in states" :key="st.id" :value="st.id">{{ label(st.name) }}</option>
@@ -631,7 +631,7 @@ onBeforeUnmount(() => {
                 </span>
               </dd>
             </div>
-            <p v-if="stateName.startsWith('pending')" class="ct-note">{{ t('Reminder set for tomorrow 09:00') }}</p>
+            <p v-if="isPending(currentState)" class="ct-note">{{ t('Reminder set for tomorrow 09:00') }}</p>
 
             <div class="tp-prop">
               <dt><label for="ct-priority">{{ t('Priority') }}</label></dt>

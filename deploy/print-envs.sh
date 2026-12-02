@@ -20,7 +20,7 @@ MASK=false
 SECRETS=(
   "ZAMMAD_ENV:.env:.env"
   "TEAMS_BRIDGE_ENV:teams-bridge/.env:teams-bridge/.env"
-  "ZAMMAD_SCRIPTS_ENV:local/scripts/.env:local/scripts/.env"
+  "ZAMMAD_SCRIPTS_ENV:migration/scripts/.env:migration/scripts/.env"
 )
 
 bold=$'\e[1m'; dim=$'\e[2m'; warn=$'\e[33m'; off=$'\e[0m'

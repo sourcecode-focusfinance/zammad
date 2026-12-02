@@ -15,6 +15,7 @@ import HistoryList from './HistoryList.vue'
 import ChecklistPanel from './ChecklistPanel.vue'
 import MergeBox from './MergeBox.vue'
 import { fmtDate, t, tName } from './i18n.js'
+import { isPending as isPendingState, toneOf, typeOf } from './states.js'
 
 const props = defineProps({
   ticketId: { type: Number, required: true },
@@ -160,7 +161,8 @@ function userName(id) {
 }
 const customer = computed(() => users.value[ticket.value?.customer_id] || null)
 const orgName = computed(() => orgs.value[ticket.value?.organization_id]?.name || '')
-const stateName = computed(() => props.states.find((s) => s.id === ticket.value?.state_id)?.name || '')
+const currentState = computed(() => props.states.find((s) => s.id === ticket.value?.state_id))
+const stateName = computed(() => currentState.value?.name || '')
 // Groups the agent can see, plus the ticket's own group even if it isn't listed.
 const groupOptions = computed(() => ({
   ...props.groupNames,
@@ -178,12 +180,10 @@ const groupList = computed(() =>
     .sort((a, b) => a.sort.localeCompare(b.sort)),
 )
 const groupShort = computed(() => groupParts(groupName.value))
-const isPending = computed(() => stateName.value.startsWith('pending'))
-const reminderState = computed(() => props.states.find((s) => s.name === 'pending reminder'))
+const isPending = computed(() => isPendingState(currentState.value))
+const reminderState = computed(() => props.states.find((s) => typeOf(s) === 'pending reminder'))
 
 const label = tName // state / priority names in the agent's language
-const toneOf = (name) =>
-  name === 'new' ? 'blue' : name === 'open' ? 'amber' : name === 'closed' ? 'green' : name.startsWith('pending') ? 'indigo' : 'grey'
 const priorityName = computed(() => (props.priorities[ticket.value?.priority_id] || '').replace(/^\d+\s*/, ''))
 const isHigh = computed(() => /high/i.test(priorityName.value))
 const isLow = computed(() => /low/i.test(priorityName.value))
@@ -242,7 +242,7 @@ function changeState(value) {
   const st = props.states.find((s) => s.id === id)
   const changes = { state_id: id }
   let msg = t('State set to %s', label(st?.name))
-  if (st?.name.startsWith('pending') && !isPending.value) {
+  if (isPendingState(st) && !isPending.value) {
     changes.pending_time = api.defaultPendingTime()
     msg = t('State set to %s, reminder tomorrow 09:00', label(st?.name))
   }
@@ -605,7 +605,7 @@ async function copyLink() {
             <div class="tp-prop">
               <dt><label for="tp-state">{{ t('State') }}</label></dt>
               <dd>
-                <span class="tp-ghost-wrap has-dot" :class="`is-${toneOf(stateName)}`">
+                <span class="tp-ghost-wrap has-dot" :class="`is-${toneOf(currentState)}`">
                   <span class="tp-dot" aria-hidden="true"></span>
                   <select id="tp-state" class="tp-ghost" :value="ticket.state_id" :disabled="savingField === 'state'" @change="changeState($event.target.value)">
                     <option v-for="s in states" :key="s.id" :value="s.id">{{ label(s.name) }}</option>

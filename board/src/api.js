@@ -44,7 +44,7 @@ async function request(method, path, body) {
 }
 
 export const currentUser = () => request('GET', '/api/v1/users/me')
-export const ticketStates = () => request('GET', '/api/v1/ticket_states')
+export const ticketStates = () => request('GET', '/api/v1/ticket_states?expand=true')
 export const ticketPriorities = () => request('GET', '/api/v1/ticket_priorities')
 
 export async function groups() {
@@ -116,7 +116,50 @@ export const updateSharedDraft = (id, { name, groupId, content }) =>
 export const deleteSharedDraft = (id) => request('DELETE', `/api/v1/tickets/shared_drafts/${id}`)
 
 export const ticketUrl = (id) => `${ZAMMAD_URL}/desktop/tickets/${id}`
-export const loginUrl = () => `${ZAMMAD_URL}/desktop/login`
+export const zammadHomeUrl = () => `${ZAMMAD_URL}/#dashboard`
+export const zammadLogoUrl = () => `${ZAMMAD_URL}/assets/images/logo.svg`
+// ----- sign-in -------------------------------------------------------------
+// Sign-in goes through Zammad's own OAuth provider (/oauth/authorize): Zammad
+// shows its login (password or SSO), asks the agent to authorize the board,
+// then sends the browser back to the board with a full page load. We only use
+// that round trip for the redirect; the board keeps using the session cookie.
+// Without VITE_OAUTH_CLIENT_ID the board falls back to opening Zammad's login.
+
+const OAUTH_CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID || ''
+const RETURN_KEY = 'board.signin.'
+
+export const canSignInHere = () => !!OAUTH_CLIENT_ID
+
+export function signIn() {
+  if (!OAUTH_CLIENT_ID) {
+    window.open(`${ZAMMAD_URL}/desktop/login`, '_blank', 'noopener')
+    return
+  }
+  // Remember where the agent was; `state` brings us back to it.
+  const state = crypto.randomUUID()
+  const { pathname, search, hash } = window.location
+  sessionStorage.setItem(RETURN_KEY + state, pathname + search + hash)
+  const q = new URLSearchParams({
+    client_id: OAUTH_CLIENT_ID,
+    redirect_uri: window.location.origin + import.meta.env.BASE_URL,
+    response_type: 'code',
+    scope: 'full',
+    state,
+  })
+  window.location.assign(`${ZAMMAD_URL}/oauth/authorize?${q}`)
+}
+
+// On return from Zammad: drop ?code=…&state=… and restore the page the agent
+// was on. Returns Zammad's error code (e.g. "access_denied") if any.
+export function finishSignIn() {
+  const q = new URLSearchParams(window.location.search)
+  const state = q.get('state')
+  if (!state || !(q.has('code') || q.has('error'))) return null
+  const back = sessionStorage.getItem(RETURN_KEY + state)
+  sessionStorage.removeItem(RETURN_KEY + state)
+  window.history.replaceState(null, '', back || window.location.pathname)
+  return q.get('error')
+}
 
 // ----- ticket detail ------------------------------------------------------
 
