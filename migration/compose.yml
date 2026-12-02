@@ -44,16 +44,24 @@ services:
       zammad-init:
         condition: service_completed_successfully
 
-  # One-shot, on every `up`: builds board/ into the board-dist volume. Its own
-  #   node_modules volume, so a build here never touches board/node_modules on
-  #   the host (macOS vs Linux packages).  Logs: docker compose logs zammad-board-build
+  # One-shot, on every `up`: builds board/ into the board-dist volume.
+  #   board/ is mounted read-only at /src and copied into the container (without
+  #   node_modules and dist): the host folder is never written to, and needs no
+  #   node_modules/ or dist/ of its own (the server's copy has neither). Its own
+  #   node_modules volume keeps the build fast and off the host's macOS packages.
+  #   Logs: docker compose logs zammad-board-build
   zammad-board-build:
     image: node:24-alpine
     working_dir: /app
-    command: ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
+    command:
+      - sh
+      - -c
+      - >-
+        tar -C /src --exclude=./node_modules --exclude=./dist -cf - . | tar -C /app -xf - &&
+        npm ci --no-audit --no-fund && npm run build
     restart: "no"
     volumes:
-      - ./board:/app:ro
+      - ./board:/src:ro
       - board-node-modules:/app/node_modules
       - board-dist:/app/dist
       - board-npm-cache:/root/.npm
