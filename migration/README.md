@@ -16,7 +16,7 @@ the submodule there to deploy). Locally: list them in `COMPOSE_FILE` instead.
 | --- | --- | --- |
 | `zammad-migrate` | every `up`, once Zammad's own `zammad-init` is done | runs `scripts/NNN-*.rb` in order, then exits |
 | `zammad-board-build` | every `up` | builds `board/` into the `board-dist` volume, then exits |
-| `zammad-nginx` | always | Zammad, plus the board at `/board` (`nginx/`) |
+| `zammad-nginx` | always | Zammad, plus the board at `/board`; the bare domain opens the board (`nginx/`, `board/public/landing.js`) |
 | `initializers/` | every Zammad boot (railsserver, scheduler, websocket) | board sign-in without "Authorize"; email links to the board |
 
 Scripts (`scripts/`), all idempotent:
