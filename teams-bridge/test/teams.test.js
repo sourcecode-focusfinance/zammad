@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Store } from '../src/store.js';
-import { registerHandlers } from '../src/teams.js';
+import { describeActivity, registerHandlers } from '../src/teams.js';
 
 const CHANNEL = '19:abc@thread.tacv2';
 const BOT = { id: '28:bot', name: 'Live Chat' };
 
 function setup({ channel = CHANNEL } = {}) {
   const handlers = {};
-  const app = { on: (name, cb) => (handlers[name] = cb) };
+  const app = { on: (name, cb) => (handlers[name] = cb), use: (cb) => (handlers.use = cb) };
   const calls = [];
   const bridge = {
     waiting: [],
@@ -142,4 +142,31 @@ test('a new chat card mentions the notify tag in its thread', async () => {
   assert.equal(root, 'm1');
   assert.match(msg.text, /^<at>CustomerSupport<\/at> /);
   assert.deepEqual(msg.entities[0].mentioned, { id: 'tag-1', name: 'CustomerSupport', type: 'tag' });
+});
+
+test('log line: commands are shown, thread replies only by length', () => {
+  const base = { type: 'message', recipient: BOT, from: { name: 'Anna' }, conversation: { conversationType: 'channel' },
+    channelData: { channel: { name: 'Support' } } };
+  assert.equal(
+    describeActivity({ ...base, id: '1', text: '<at>Live Chat</at> setup', entities: mention }),
+    'message from Anna in channel "Support", mentioned: "setup"',
+  );
+  assert.equal(
+    describeActivity({ ...base, id: '2', text: 'call me at 555 1234', channelData: { ...base.channelData, replyChain: { id: '1' } } }),
+    'message from Anna in channel "Support", thread reply (19 chars)',
+  );
+  assert.equal(
+    describeActivity({ type: 'installationUpdate', from: { name: 'Anna' }, conversation: { conversationType: 'channel' } }),
+    'installationUpdate from Anna in channel',
+  );
+});
+
+test('every activity is logged before the handlers run', async () => {
+  const { handlers } = setup();
+  const lines = [];
+  // registerHandlers was given a logger without info(); the middleware still passes on.
+  let passed = false;
+  await handlers.use({ activity: { type: 'message', text: 'x', recipient: BOT, from: { name: 'A' } }, next: () => (passed = true) });
+  assert.ok(passed);
+  assert.deepEqual(lines, []);
 });

@@ -45,6 +45,14 @@ export class TeamsChannel {
 
 export function registerHandlers(app, bridge, store, log = console) {
   const withLanguage = languageLookup(app, bridge, store, log);
+
+  // One line per activity Teams sends us, before any handler runs: what, from
+  // whom, where, and for a command what it says. Replies in chat threads go to
+  // website visitors, so only their length is logged, not their content.
+  app.use(async (ctx) => {
+    log.info?.(`teams: in ${describeActivity(ctx.activity)}`);
+    return ctx.next();
+  });
   app.on('card.action', async ({ activity }) => {
     const action = activity.value?.action ?? {};
     if (action.verb !== PICKUP_VERB) return messageResponse('Unknown action.');
@@ -59,7 +67,13 @@ export function registerHandlers(app, bridge, store, log = console) {
   });
 
   app.on('message', async ({ activity, send }) => {
-    const reply = (html) => send(htmlMessage(html));
+    const reply = async (html) => {
+      try {
+        return await send(htmlMessage(html));
+      } catch (err) {
+        log.error?.(`teams: reply failed: ${err.message}`);
+      }
+    };
     const text = teamsMessageText(activity);
     const kind = activity.conversation?.conversationType;
 
@@ -86,6 +100,7 @@ export function registerHandlers(app, bridge, store, log = console) {
         tenantId: activity.channelData?.tenant?.id ?? activity.conversation?.tenantId ?? null,
       };
       store.save();
+      log.info?.(`teams: set up in channel "${store.data.channel.name ?? channelId}"`);
       bridge.setOnline(store.data.online !== false);
       await reply(`Website chats will show up in this channel from now on.<br>${bridge.statusText()}`);
       await bridge.onStatus({ waiting: bridge.waiting, running: null });
@@ -93,6 +108,7 @@ export function registerHandlers(app, bridge, store, log = console) {
     }
 
     if (channelId !== store.data.channel?.id) {
+      if (mentioned) log.info?.(`teams: mentioned with "${command}" in a channel that isn't set up`);
       if (mentioned) await reply('I am not set up for this channel. Mention me with <b>setup</b> to move website chats here.');
       return;
     }
@@ -178,4 +194,17 @@ function htmlMessage(html) {
 
 function messageResponse(text) {
   return { statusCode: 200, type: 'application/vnd.microsoft.activity.message', value: text };
+}
+
+/** "message from Ann in channel \"Support\", mentioned: setup" - for the log. */
+export function describeActivity(a) {
+  const kind = a.conversation?.conversationType ?? '?';
+  const where = a.channelData?.channel?.name ? `${kind} "${a.channelData.channel.name}"` : kind;
+  let line = `${a.type}${a.name ? `/${a.name}` : ''} from ${a.from?.name ?? '?'} in ${where}`;
+  if (a.type !== 'message') return line;
+  const mentioned = (a.entities ?? []).some((e) => e.type === 'mention' && e.mentioned?.id === a.recipient?.id);
+  const text = teamsMessageText(a);
+  const inThread = a.channelData?.replyChain?.id && a.channelData.replyChain.id !== a.id;
+  if (mentioned && !inThread) return `${line}, mentioned: ${JSON.stringify(text.slice(0, 40))}`;
+  return `${line}${mentioned ? ', mentioned' : ''}${inThread ? ', thread reply' : ''} (${text.length} chars)`;
 }
