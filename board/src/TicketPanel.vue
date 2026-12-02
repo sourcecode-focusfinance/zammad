@@ -492,6 +492,17 @@ const {
   onMentionBlur: onNoteBlur,
 } = useMentions({ text: note, el: noteEl, agents, canSee })
 
+// The note box grows with its text, up to 40% of the window; past that it scrolls.
+function fitNote() {
+  const el = noteEl.value
+  if (!el) return
+  const max = Math.round(window.innerHeight * 0.4)
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(el.scrollHeight, max)}px`
+  el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden'
+}
+watch(note, () => nextTick(fitNote))
+
 async function sendNote() {
   const text = note.value.trim()
   if (!text && !files.value.length) return
@@ -638,11 +649,11 @@ async function copyLink() {
           @dragleave.self="dragOver = false"
           @drop.prevent="onDropFiles"
         >
-          <label class="tp-compose-label" for="tp-note">{{ t('Internal note') }}</label>
           <div class="tp-compose-box">
             <textarea
               id="tp-note"
               ref="noteEl"
+              :aria-label="t('Internal note')"
               v-model="note"
               rows="3"
               :placeholder="t('Only agents can see notes. Type @ to mention a colleague, or drop files here.')"

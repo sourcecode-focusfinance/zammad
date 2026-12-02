@@ -738,7 +738,6 @@ a { text-decoration: none; }
 
 /* Composer pinned under the conversation */
 .tp-compose { flex: none; padding: 16px 32px 20px; border-top: 1px solid var(--fx-border); }
-.tp-compose-label { display: block; margin-bottom: 8px; font-size: 0.875rem; font-weight: 700; color: var(--fx-text); }
 .tp-compose-box {
   border: 1px solid var(--fx-border-strong);
   border-radius: var(--fx-r-lg);
@@ -760,7 +759,8 @@ a { text-decoration: none; }
   font: inherit;
   font-size: 0.875rem;
   line-height: 1.5;
-  resize: vertical;
+  resize: none; /* grows with its text instead, see fitNote() */
+  overflow-y: hidden;
 }
 .tp-compose-actions { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; }
 .tp-attach { gap: 6px; margin-right: auto; cursor: pointer; }
