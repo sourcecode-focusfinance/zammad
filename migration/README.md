@@ -1,11 +1,12 @@
 # Instance migrations
 
 This instance's additions to the stock Zammad stack, kept in Git and applied by
-`docker compose up`. Deploying is:
+`docker compose up`.
 
-```sh
-git pull && docker compose up -d --build
-```
+Production: this repo is the `zammad/` submodule of the `tools` repo, whose root
+`docker-compose.yml` includes `compose.yml` here and `teams-bridge/compose.yml`,
+and whose GitHub Actions deploy runs it on every push to `tools`' `main` (bump
+the submodule there to deploy). Locally: list them in `COMPOSE_FILE` instead.
 
 ## What runs
 
@@ -55,7 +56,7 @@ ZAMMAD_FQDN=support.focusfinance.bi
 ZAMMAD_HTTP_TYPE=https
 NGINX_SERVER_SCHEME=https
 POSTGRES_PASS=...
-COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:migration/compose.yml:teams-bridge/compose.yml
+# COMPOSE_FILE=...  locally only, see below
 
 # Teams bridge: the Zammad account it logs in as (002 creates it)
 TEAMS_BRIDGE_EMAIL=...
@@ -74,18 +75,18 @@ TEAMS_BOT_TENANT_ID=...
 # BOARD_URL=http://localhost:8080/board/                when fqdn isn't this machine's address
 ```
 
-`COMPOSE_FILE` must name `docker-compose.override.yml` when that file exists
-(production): once `COMPOSE_FILE` is set, Compose no longer loads it by itself.
+`COMPOSE_FILE` is for running this folder on its own (locally). Production runs
+from `tools`, which ignores it; if you do set it next to an override, name
+`docker-compose.override.yml` too: once set, Compose no longer loads it by itself.
 
-## First deploy on a server
+## First deploy (production, through `tools`)
 
-1. Back up (`./data`, or Zammad's backup in `zammad-backup`).
-2. Write `.env` (above).
-3. Host nginx, in the `server` for the site:
-   `location = /api/messages { proxy_pass http://127.0.0.1:3978; }`, then reload.
+1. Back up the database (`docker compose exec -T zammad-postgresql pg_dump ...`).
+2. Add the settings above to `zammad/.env` on the server (`/srv/tools/zammad/.env`).
+3. In `tools`: bump the `zammad` submodule and push to `main`. The deploy copies
+   everything, adds the `/api/messages` vhost rule and restarts the Zammad services.
 4. Azure Bot: messaging endpoint `https://<host>/api/messages`.
-5. `git pull && docker compose up -d --build`.
-6. In the Teams channel: post `@Live Chat setup` (the bridge's state starts empty).
+5. In the Teams channel: post `@Live Chat setup` (the bridge's state starts empty).
 
 Relative paths in compose files resolve against the folder of
 `docker-compose.yml`, so files here are `./migration/...`.
