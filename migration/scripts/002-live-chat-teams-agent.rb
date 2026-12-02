@@ -6,17 +6,21 @@
 # - Puts that account on duty for every active chat topic and gives it enough
 #   seats for the whole Teams team (several chats at once).
 #
-# Needs in migration/scripts/.env:
+# Needs in the repo's .env (skipped without them, i.e. no Teams bridge):
 #   TEAMS_BRIDGE_EMAIL     login / email of the account
-#   TEAMS_BRIDGE_PASSWORD  its password (must match teams-bridge/.env)
+#   TEAMS_BRIDGE_PASSWORD  its password; the bridge logs in with the same two
 # Optional:
 #   TEAMS_BRIDGE_SEATS     concurrent chats (default 20)
 #   TEAMS_BRIDGE_GROUP     group for chat transcripts turned into tickets (default "Users")
 #
 # Idempotent: safe to run again.
 
-email    = ENV['TEAMS_BRIDGE_EMAIL'].presence or abort('TEAMS_BRIDGE_EMAIL is not set')
-password = ENV['TEAMS_BRIDGE_PASSWORD'].presence or abort('TEAMS_BRIDGE_PASSWORD is not set')
+email    = ENV['TEAMS_BRIDGE_EMAIL'].presence
+password = ENV['TEAMS_BRIDGE_PASSWORD'].presence
+if !email || !password
+  puts '002 skipped: TEAMS_BRIDGE_EMAIL / TEAMS_BRIDGE_PASSWORD not set'
+  return
+end
 seats    = (ENV['TEAMS_BRIDGE_SEATS'].presence || 20).to_i
 group    = Group.find_by!(name: ENV['TEAMS_BRIDGE_GROUP'].presence || 'Users')
 

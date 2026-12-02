@@ -123,9 +123,11 @@ export const zammadLogoUrl = () => `${ZAMMAD_URL}/assets/images/logo.svg`
 // shows its login (password or SSO), asks the agent to authorize the board,
 // then sends the browser back to the board with a full page load. We only use
 // that round trip for the redirect; the board keeps using the session cookie.
-// Without VITE_OAUTH_CLIENT_ID the board falls back to opening Zammad's login.
+// The OAuth app's client id is fixed: migration/scripts/003-board-oauth-app.rb
+// gives the app this id on every Zammad. Set VITE_OAUTH_CLIENT_ID to '' to open
+// Zammad's own login instead.
 
-const OAUTH_CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID || ''
+const OAUTH_CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID ?? 'focus-board'
 const RETURN_KEY = 'board.signin.'
 
 export const canSignInHere = () => !!OAUTH_CLIENT_ID

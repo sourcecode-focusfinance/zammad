@@ -1,14 +1,18 @@
 # 001 - Email only, public comments
 #
 # - Deactivates every ticket article type except "email" and "note" (comments).
+#   "chat" is left to 002 (on when the Teams bridge is set up).
 # - Limits the "new ticket" screen to the email type and makes it the default.
 # - Makes new comments (notes) public instead of internal by default.
 #
 # Idempotent: safe to run again.
 
 KEEP_ARTICLE_TYPES = %w[email note].freeze
+LEFT_TO_OTHERS     = %w[chat].freeze
 
 Ticket::Article::Type.find_each do |type|
+  next if LEFT_TO_OTHERS.include?(type.name)
+
   active = KEEP_ARTICLE_TYPES.include?(type.name)
   next if type.active == active
 

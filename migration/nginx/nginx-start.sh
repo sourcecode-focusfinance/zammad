@@ -5,7 +5,7 @@
 set -euo pipefail
 
 template=/opt/zammad/contrib/nginx/zammad.conf
-snippet="$(dirname "$0")/nginx-board.conf"
+snippet="$(dirname "$0")/board.conf"
 
 # Keep Zammad's original template once, and build from it on every start, so a
 #   changed nginx-board.conf takes effect on a plain restart too.

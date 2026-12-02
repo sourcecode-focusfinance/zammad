@@ -1,0 +1,72 @@
+#
+# This instance's additions to Zammad, all applied by `docker compose up`:
+#   - zammad-migrate      runs migration/scripts/*.rb (settings, bridge account, board OAuth app)
+#   - zammad-board-build  builds the board (board/) into the board-dist volume
+#   - zammad-nginx        serves that build at /board/
+#   - Rails initializers  board sign-in without "Authorize", email links to the board
+#
+# Add to COMPOSE_FILE in the repo's .env. Settings: migration/README.md
+#
+x-initializers: &initializers
+  volumes:
+    # A folder, not single files: a single-file mount goes stale when git replaces the file.
+    - ./migration/initializers:/opt/zammad/config/initializers/focus:ro
+  environment:
+    BOARD_URL: ${BOARD_URL:-}
+
+services:
+  zammad-railsserver:
+    <<: *initializers
+  zammad-scheduler:
+    <<: *initializers
+  zammad-websocket:
+    <<: *initializers
+
+  # One-shot, on every `up`: the scripts are idempotent.
+  #   Logs: docker compose logs zammad-migrate
+  zammad-migrate:
+    extends:
+      file: docker-compose.yml
+      service: zammad-railsserver
+    command: ["bundle", "exec", "rails", "runner", "/opt/migration/scripts/run.rb"]
+    restart: "no"
+    volumes: !override
+      - ./migration/scripts:/opt/migration/scripts:ro
+    environment:
+      MIGRATIONS: ${MIGRATIONS:-}
+      BOARD_URL: ${BOARD_URL:-}
+      BOARD_OAUTH_APP_NAME: ${BOARD_OAUTH_APP_NAME:-}
+      TEAMS_BRIDGE_EMAIL: ${TEAMS_BRIDGE_EMAIL:-}
+      TEAMS_BRIDGE_PASSWORD: ${TEAMS_BRIDGE_PASSWORD:-}
+      TEAMS_BRIDGE_SEATS: ${TEAMS_BRIDGE_SEATS:-}
+      TEAMS_BRIDGE_GROUP: ${TEAMS_BRIDGE_GROUP:-}
+    depends_on:
+      zammad-init:
+        condition: service_completed_successfully
+
+  # One-shot, on every `up`: builds board/ into the board-dist volume. Its own
+  #   node_modules volume, so a build here never touches board/node_modules on
+  #   the host (macOS vs Linux packages).  Logs: docker compose logs zammad-board-build
+  zammad-board-build:
+    image: node:24-alpine
+    working_dir: /app
+    command: ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
+    restart: "no"
+    volumes:
+      - ./board:/app:ro
+      - board-node-modules:/app/node_modules
+      - board-dist:/app/dist
+      - board-npm-cache:/root/.npm
+
+  # Zammad's nginx, plus /board/ (migration/nginx/board.conf). nginx doesn't
+  #   wait for the build: Zammad stays up even if the board fails to build.
+  zammad-nginx:
+    entrypoint: ["/bin/bash", "/opt/board-nginx/nginx-start.sh"]
+    volumes:
+      - ./migration/nginx:/opt/board-nginx:ro
+      - board-dist:/opt/board:ro
+
+volumes:
+  board-dist:
+  board-node-modules:
+  board-npm-cache:

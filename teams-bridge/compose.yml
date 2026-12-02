@@ -1,26 +1,47 @@
----
 #
 # Runs the Teams live chat bridge next to Zammad.
 #
 # Add it to the stack in the repo's .env:
-#   COMPOSE_FILE=docker-compose.yml:teams-bridge/compose.yml
+#   COMPOSE_FILE=...:teams-bridge/compose.yml
+# Its settings come from the repo's .env too (TEAMS_* below, see
+# migration/README.md); the names inside the container are the ones in
+# .env.example. teams-bridge/.env is only for running it with `npm start`.
 # Relative paths below resolve against the folder of docker-compose.yml.
 #
 services:
   teams-bridge:
     build: ./teams-bridge
     restart: ${RESTART:-always}
-    env_file: ./teams-bridge/.env
+    mem_limit: 256m
     environment:
       # Talk to Zammad inside the stack. The origin must be the one Zammad is
       #   configured for (http_type + fqdn), or the websocket login is refused.
       ZAMMAD_URL: http://zammad-nginx:${NGINX_PORT:-8080}
       ZAMMAD_ORIGIN: ${TEAMS_BRIDGE_ZAMMAD_ORIGIN:-http://localhost:8080}
+      # The agent account migration script 002 creates.
+      ZAMMAD_USER: ${TEAMS_BRIDGE_EMAIL:?set TEAMS_BRIDGE_EMAIL in .env}
+      ZAMMAD_PASSWORD: ${TEAMS_BRIDGE_PASSWORD:?set TEAMS_BRIDGE_PASSWORD in .env}
+      # Azure app registration of the bot.
+      CLIENT_ID: ${TEAMS_BOT_CLIENT_ID:?set TEAMS_BOT_CLIENT_ID in .env}
+      CLIENT_SECRET: ${TEAMS_BOT_CLIENT_SECRET:?set TEAMS_BOT_CLIENT_SECRET in .env}
+      TENANT_ID: ${TEAMS_BOT_TENANT_ID:?set TEAMS_BOT_TENANT_ID in .env}
+      # Behaviour, see .env.example.
+      NOTIFY_TAG_ID: ${TEAMS_NOTIFY_TAG_ID:-}
+      NOTIFY_TAG_NAME: ${TEAMS_NOTIFY_TAG_NAME:-Support}
+      PRESENCE_CHECK: ${TEAMS_PRESENCE_CHECK:-true}
+      AWAY_AFTER_SECONDS: ${TEAMS_AWAY_AFTER_SECONDS:-120}
+      AWAY_IDLE_SECONDS: ${TEAMS_AWAY_IDLE_SECONDS:-120}
+      START_ONLINE: ${TEAMS_START_ONLINE:-true}
+      DEFAULT_LANGUAGE: ${TEAMS_DEFAULT_LANGUAGE:-en}
+      GREETING: ${TEAMS_GREETING:-on}
+      TICKET_GROUP: ${TEAMS_TICKET_GROUP:-Users}
+      TZ: ${TZ:-Europe/Berlin}
     volumes:
       - teams-bridge-state:/app/state
     ports:
-      # Teams calls https://<public host>/api/messages; put a tunnel or reverse proxy in front.
-      - "${TEAMS_BRIDGE_PORT:-3978}:3978"
+      # Teams calls https://<public host>/api/messages: the host's reverse proxy (or
+      #   a tunnel) forwards it here. Loopback only, so nothing else reaches it.
+      - "${TEAMS_BRIDGE_BIND:-127.0.0.1}:${TEAMS_BRIDGE_PORT:-3978}:3978"
     depends_on:
       - zammad-nginx
 

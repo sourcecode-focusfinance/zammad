@@ -88,21 +88,17 @@ Things to know:
 
 ### 1. Zammad
 
-Run the instance scripts. `002` turns live chat on and creates the agent account
-the bridge logs in as:
-
-```sh
-migration/scripts/run.sh 002
-```
-
-Copy `.env.example` to `.env`. Then set `ZAMMAD_PASSWORD` to the same value as
-`TEAMS_BRIDGE_PASSWORD` in `migration/scripts/.env`.
+Set `TEAMS_BRIDGE_EMAIL` and `TEAMS_BRIDGE_PASSWORD` in the repo's `.env`.
+Migration `002` (run by `docker compose up`, see `migration/README.md`) turns live
+chat on and creates that agent account; the bridge logs in with the same two.
 
 ### 2. A public HTTPS address for the bot
 
 Teams sends messages to `https://<host>/api/messages`, so the bridge (port 3978)
 must be reachable from the internet:
-- **Server:** route a hostname to `teams-bridge:3978` through your reverse proxy,
+- **Server:** have the host's reverse proxy send `/api/messages` to
+  `127.0.0.1:3978`, e.g. nginx `location = /api/messages { proxy_pass http://127.0.0.1:3978; }`
+  (an exact match, so Zammad's own `/api/` keeps working),
   or through the Cloudflare tunnel in `scenarios/add-cloudflare-tunnel.yml`.
 - **Trying it locally:** use `devtunnel host -p 3978 --allow-anonymous`, or
   `cloudflared tunnel --url http://localhost:3978`.
@@ -115,16 +111,17 @@ These steps use the Azure portal and need permission to create resources.
    app registration, and use the free **F0** pricing tier.
 2. Under **Configuration**:
    - Set the messaging endpoint to `https://<host>/api/messages`.
-   - Copy the **Microsoft App ID** to `CLIENT_ID` and the **App Tenant ID** to `TENANT_ID`.
+   - Copy the **Microsoft App ID** to `TEAMS_BOT_CLIENT_ID` and the **App Tenant ID**
+     to `TEAMS_BOT_TENANT_ID` (repo `.env`).
 3. Open **Manage Password**, which leads to the app registration's
-   **Certificates & secrets**. Create a client secret and put it in `CLIENT_SECRET`.
+   **Certificates & secrets**. Create a client secret and put it in `TEAMS_BOT_CLIENT_SECRET`.
 4. Under **Channels**, add **Microsoft Teams**.
 
 ### 4. The Teams app
 
 ```sh
 npm install
-npm run package      # builds appPackage/build/live-chat.zip from CLIENT_ID
+npm run package      # builds appPackage/build/live-chat.zip from CLIENT_ID in teams-bridge/.env
 ```
 
 1. In Teams, go to **Apps → Manage your apps → Upload an app**. If uploading
@@ -136,13 +133,18 @@ npm run package      # builds appPackage/build/live-chat.zip from CLIENT_ID
 
 ### 5. Run the bridge
 
-With the Zammad stack, by adding this to the repo's `.env`:
+With the Zammad stack, by adding it to `COMPOSE_FILE` in the repo's `.env`:
 
 ```sh
-COMPOSE_FILE=docker-compose.yml:teams-bridge/compose.yml
+COMPOSE_FILE=docker-compose.yml:migration/compose.yml:teams-bridge/compose.yml
 ```
 
-then `docker compose up -d`. Or directly with Node 22+: `npm start`.
+then `docker compose up -d`. It takes its settings from the repo's `.env`
+(`TEAMS_*`, mapped to the names in `.env.example` by `compose.yml`) and listens
+on `127.0.0.1:3978` only, for the host's reverse proxy.
+
+Or directly with Node 22+, for development: copy `.env.example` to
+`teams-bridge/.env` (the same values under their plain names), then `npm start`.
 
 ### 6. The website
 
