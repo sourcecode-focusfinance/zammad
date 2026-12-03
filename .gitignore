@@ -17,3 +17,5 @@ docker-compose.override.yml
 
 # Backups of .env (hold secrets)
 .env.bak*
+.env.local*
+

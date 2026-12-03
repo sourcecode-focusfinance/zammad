@@ -611,7 +611,12 @@ async function copyLink() {
                 <div class="tp-content" v-html="bodyHtml(a)"></div>
                 <ul v-if="a.attachments?.length" class="tp-files">
                   <li v-for="f in a.attachments" :key="f.id">
-                    <a :href="api.attachmentUrl(ticket.id, a.id, f.id)" target="_blank" rel="noopener">
+                    <a
+                      :href="api.attachmentUrl(ticket.id, a.id, f.id)"
+                      target="_blank"
+                      rel="noopener"
+                      @click="api.isPdf(f) && ($event.preventDefault(), api.openPdf(ticket.id, a.id, f.id))"
+                    >
                       <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                       {{ f.filename }} <span class="tp-file-size">{{ sizeLabel(Number(f.size) || 0) }}</span>
                     </a>

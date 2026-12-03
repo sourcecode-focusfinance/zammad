@@ -262,6 +262,22 @@ export const userProfileUrl = (userId) => `${ZAMMAD_URL}/#user/profile/${userId}
 export const attachmentUrl = (ticketId, articleId, attachmentId) =>
   `${ZAMMAD_URL}/api/v1/ticket_attachment/${ticketId}/${articleId}/${attachmentId}`
 
+// Zammad serves PDFs as downloads (only images may be shown inline), so the
+// board fetches the PDF itself and opens it in a new tab as a blob.
+export const isPdf = (file) =>
+  /pdf/i.test(file?.preferences?.['Content-Type'] || file?.preferences?.['Mime-Type'] || '') ||
+  /\.pdf$/i.test(file?.filename || '')
+
+export async function openPdf(ticketId, articleId, attachmentId) {
+  // Relative path: same origin as the board (dev proxy or Zammad's nginx).
+  const res = await fetch(`/api/v1/ticket_attachment/${ticketId}/${articleId}/${attachmentId}`, { credentials: 'same-origin' })
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  const blob = new Blob([await res.arrayBuffer()], { type: 'application/pdf' })
+  const blobUrl = URL.createObjectURL(blob)
+  window.open(blobUrl, '_blank')
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+}
+
 // Pending states need a time. Default: tomorrow 09:00 local time.
 export function defaultPendingTime() {
   const d = new Date()

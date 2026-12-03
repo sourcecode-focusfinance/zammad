@@ -657,11 +657,6 @@ a { text-decoration: none; }
 .tp-who { font-size: 0.8125rem; color: var(--fx-muted); }
 
 .tp-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 32px 28px; }
-/* Conversation: scrollbar always visible (the rest of the app shows it on hover only) */
-.tp-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fx-muted) 45%, transparent) transparent; }
-.tp-scroll::-webkit-scrollbar { width: 6px; }
-.tp-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fx-muted) 45%, transparent); border-radius: 3px; }
-.tp-scroll::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fx-muted) 70%, transparent); }
 .tp-label {
   margin: 0 0 14px;
   font-size: 0.75rem;
@@ -1135,7 +1130,9 @@ a { text-decoration: none; }
 .tp-content a[data-mention-user-id]::before { content: '@'; }
 
 /* ==========================================================================
- * Thin scrollbars: no track, a slim thumb that shows while you hover the area
+ * Thin scrollbars: no track, a slim thumb that shows while you hover the area.
+ * One scrollbar for the whole app: don't set scrollbar-width/-color on single
+ * elements, in Chrome that switches the element back to the native scrollbar.
  * ========================================================================== */
 ::-webkit-scrollbar { width: 3px; height: 3px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
@@ -2055,7 +2052,6 @@ a { text-decoration: none; }
   padding: 0;
   max-height: 300px;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .op-search + .gf-list { margin-top: 6px; }
 .gf-list:focus { outline: none; }
