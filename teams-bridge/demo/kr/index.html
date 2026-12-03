@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>채팅 테스트 페이지</title>
+  <style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; }</style>
+</head>
+<body>
+  <h1>채팅 테스트 페이지</h1>
+  <p>이 페이지는 한국어 방문자 역할을 합니다 (주소 <code>/kr/</code>). 봇은 한국어로 답하고, Zammad 위젯의 버튼도 한국어로 표시됩니다.</p>
+  <p><a href="/">English</a> · <a href="/fr/">Français</a> · <a href="/kr/">한국어</a></p>
+
+  <script src="http://localhost:8080/assets/chat/chat-no-jquery.min.js"></script>
+  <script>
+    new ZammadChat({
+      chatId: 1,
+      host: 'ws://localhost:8080/ws',
+      lang: 'ko', // the site's path says /kr/, the widget needs the language code
+      fontSize: '12px',
+      show: true,
+      debug: true,
+    });
+  </script>
+</body>
+</html>

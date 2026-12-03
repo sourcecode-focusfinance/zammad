@@ -1,0 +1,55 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.26/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.26",
+  "version": "1.0.4",
+  "id": "${CLIENT_ID}",
+  "developer": {
+    "name": "${DEVELOPER_NAME}",
+    "websiteUrl": "${WEBSITE_URL}",
+    "privacyUrl": "${WEBSITE_URL}",
+    "termsOfUseUrl": "${WEBSITE_URL}"
+  },
+  "name": { "short": "Live Chat", "full": "Website live chat" },
+  "description": {
+    "short": "Answer website chats from a Teams channel.",
+    "full": "Website visitors' chats show up in a Teams channel. Press Pick up and reply in the thread: your replies go to the visitor, and the transcript is saved in Zammad."
+  },
+  "icons": { "color": "color.png", "outline": "outline.png" },
+  "accentColor": "#2B6CB0",
+  "supportsChannelFeatures": "tier1",
+  "bots": [
+    {
+      "botId": "${CLIENT_ID}",
+      "scopes": ["team", "personal"],
+      "isNotificationOnly": false,
+      "supportsFiles": false,
+      "commandLists": [
+        {
+          "scopes": ["team"],
+          "commands": [
+            { "title": "setup", "description": "Show website chats in this channel" },
+            { "title": "status", "description": "Who is chatting and how many are waiting" },
+            { "title": "online", "description": "Let visitors start chats" },
+            { "title": "offline", "description": "Tell visitors nobody is available" },
+            { "title": "notes", "description": "In a chat thread: add a note to the chat's card" },
+            { "title": "summary", "description": "In a chat thread: set the summary on the card" },
+            { "title": "end", "description": "In a chat thread: finish the chat, optionally with a summary" },
+            { "title": "ticket", "description": "In a chat thread: turn the chat into a Zammad ticket" }
+          ]
+        }
+      ]
+    }
+  ],
+  "authorization": {
+    "permissions": {
+      "resourceSpecific": [
+        { "name": "ChannelMessage.Read.Group", "type": "Application" }
+      ]
+    }
+  },
+  "webApplicationInfo": {
+    "id": "${CLIENT_ID}",
+    "resource": "https://RscBasedStoreApp"
+  },
+  "validDomains": []
+}
