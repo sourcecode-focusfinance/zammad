@@ -160,6 +160,27 @@ Add Zammad's widget to your site. Use `wss://` and your Zammad host in productio
 To try it locally, open `demo/index.html` through a local web server, for
 example `npx serve demo`. Zammad refuses the chat from a `file://` page.
 
+## When Teams messages don't arrive
+
+```sh
+npm run doctor -- --url https://<host>/api/messages --zip <the app.zip uploaded to Teams>
+# or in the stack:
+docker compose exec teams-bridge node src/doctor.js --url https://<host>/api/messages
+```
+
+It checks every link in order: the settings, the Microsoft sign-in with
+`CLIENT_ID`/`CLIENT_SECRET`/`TENANT_ID`, the Microsoft addresses the bot needs,
+the bot on this machine, the public address (and what answers there instead of
+the bot), and whether the app package's `botId` is `CLIENT_ID`. `--send "hi"`
+also posts a test message to the set-up channel. For another bot, set its
+`CLIENT_ID`, `CLIENT_SECRET` and `TENANT_ID` on the command line.
+
+If the server's access log stays empty, Teams never calls it: use the Azure
+Bot's **Test in Web Chat**. Nothing arriving means the messaging endpoint (or
+its DNS) is wrong; arriving there but not from Teams means the Teams channel is
+missing or the installed app has another `botId`. Behind a Cloudflare tunnel the
+requests skip the host's nginx: watch `docker compose logs -f zammad-nginx teams-bridge`.
+
 ## Development
 
 ```sh
