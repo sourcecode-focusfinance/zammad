@@ -749,22 +749,8 @@ a { text-decoration: none; }
 }
 .tp-compose-box:focus-within { border-color: var(--fx-primary); box-shadow: 0 0 0 2px var(--fx-focus); }
 .tp-compose.is-drop .tp-compose-box { border-style: dashed; border-color: var(--fx-accent); background: var(--fx-accent-tint); }
-.tp-compose textarea {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 72px;
-  padding: 12px 14px 4px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--fx-text);
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  resize: none; /* grows with its text instead, see fitNote() */
-  overflow-y: hidden;
-}
+.tp-compose .rt-content { max-height: 40vh; overflow-y: auto; }
+.tp-compose .rt-text { min-height: 60px; padding: 8px 14px 4px; }
 .tp-compose-actions { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; }
 .tp-attach { gap: 6px; margin-right: auto; cursor: pointer; }
 .tp-hint { font-size: 0.75rem; color: var(--fx-muted); }
@@ -1098,7 +1084,7 @@ a { text-decoration: none; }
 }
 
 /* @mentions: picker above the note box, and mentions inside messages */
-.tp-compose-box { position: relative; }
+.tp-compose-box { position: relative; min-height: 142px; /* the editor loads a moment later */ }
 .tp-mentions {
   position: absolute;
   left: 10px;
@@ -1128,14 +1114,14 @@ a { text-decoration: none; }
 .tp-mention-mail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fx-muted); font-size: 0.75rem; }
 .tp-mentions.is-empty { padding: 8px 10px; font-size: 0.75rem; color: var(--fx-muted); }
 
-.tp-content a[data-mention-user-id] {
+:is(.tp-content, .rt-text) a[data-mention-user-id] {
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--fx-blue-tint);
   color: var(--fx-blue);
   font-weight: 500;
 }
-.tp-content a[data-mention-user-id]::before { content: '@'; }
+:is(.tp-content, .rt-text) a[data-mention-user-id]::before { content: '@'; }
 
 /* ==========================================================================
  * Thin scrollbars: no track, a slim thumb that shows while you hover the area.
@@ -1761,29 +1747,10 @@ a { text-decoration: none; }
 .ct-note { margin: 2px 0 0 8px; font-size: 0.75rem; color: var(--fx-muted); }
 .tp-prop .ct-error { margin-left: 8px; }
 
-/* Description: borderless textarea that grows */
+/* Description: borderless, grows with its text */
 .ct-desc { position: relative; margin: 6px 0 0 -9px; width: calc(100% + 18px); }
-.ct-desc textarea {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 84px;
-  padding: 7px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--fx-r-sm);
-  background: transparent;
-  color: var(--fx-text);
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.55;
-  resize: none;
-  overflow: hidden;
-  transition: border-color 0.12s ease;
-}
-.ct-desc textarea::placeholder { color: var(--fx-subtle); }
-.ct-desc textarea:hover { border-color: var(--fx-border); }
-.ct-desc textarea:focus { outline: none; border-color: var(--fx-primary); box-shadow: 0 0 0 2px var(--fx-focus); }
-.tp-mentions.is-below { top: calc(100% + 4px); bottom: auto; left: 8px; }
+.ct-desc .rt-text { padding: 7px 8px; }
+.ct-desc .tp-mentions { top: calc(var(--caret) + 4px); bottom: auto; } /* under the cursor; in comments above the text */
 
 /* Properties: the Details list, two per row */
 .ct-props {
@@ -1858,7 +1825,7 @@ a { text-decoration: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .tp-slide-enter-active .ct, .tp-slide-leave-active .ct { transition: none; }
-  .ct-title, .ct-desc textarea, .bd-lane-add { transition: none; }
+  .ct-title, .bd-lane-add { transition: none; }
 }
 
 /* ==========================================================================
@@ -1880,10 +1847,6 @@ a { text-decoration: none; }
 /* Title: no frame at all, just big text and the cursor */
 .ct-title, .ct-title:hover, .ct-title:focus { border-color: transparent; box-shadow: none; }
 .ct-title[aria-invalid="true"] { border-color: transparent; }
-
-/* Description: quiet until focused */
-.ct-desc textarea:hover { border-color: transparent; background: var(--fx-surface-2); }
-.ct-desc textarea:focus { border-color: transparent; box-shadow: none; background: transparent; }
 
 /* Attachments */
 .ct-files { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2005,7 +1968,8 @@ a { text-decoration: none; }
 .ct { top: 10vh; height: 80vh; max-height: 80vh; width: min(760px, calc(100vw - 32px)); }
 .ct-scroll { flex: 1 1 auto; display: flex; flex-direction: column; }
 .ct-desc { flex: 1 1 120px; min-height: min-content; display: flex; flex-direction: column; }
-.ct-desc textarea { flex: 1 1 auto; min-height: 120px; resize: none; }
+.ct-desc :is(.rt, .rt-area, .rt-content) { flex: 1 1 auto; display: flex; flex-direction: column; }
+.ct-desc .rt-text { flex: 1 1 auto; min-height: 120px; }
 .ct-files, .ct-chips, .ct-error, .ct-note, .ct-cl, .ct-drop-hint { flex: none; }
 @media (max-width: 640px) {
   .ct { top: 12px; height: calc(100vh - 24px); max-height: calc(100vh - 24px); }
@@ -2191,3 +2155,67 @@ a { text-decoration: none; }
 .tp-lock { min-width: 0; margin: 0; padding: 0; border: 0; }
 .tp-lock:disabled [draggable="true"] { visibility: hidden; }
 .is-locked :is(.te-x, .te-add-btn) { display: none; }
+
+/* ==========================================================================
+ * Text editor (RichText.vue)
+ * ========================================================================== */
+.rt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; min-height: 26px; padding: 6px 8px 0; }
+.ct-desc .rt-bar { position: sticky; top: 0; z-index: 2; padding: 4px 2px; background: var(--fx-surface); }
+.rt-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fx-r-sm);
+  background: transparent;
+  color: var(--fx-muted);
+  cursor: pointer;
+}
+.rt-btn.has-gap { margin-left: 8px; }
+.rt-btn:hover { background: var(--fx-surface-2); color: var(--fx-text); }
+.rt-btn[aria-pressed="true"] { background: var(--fx-surface-2); color: var(--fx-accent); }
+.rt-btn:disabled { opacity: 0.5; pointer-events: none; }
+.rt-style {
+  height: 26px;
+  margin-right: 6px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--fx-r-sm);
+  background: transparent;
+  color: var(--fx-muted);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.rt-style:hover { background: var(--fx-surface-2); color: var(--fx-text); }
+.rt-style option { background: var(--fx-surface); color: var(--fx-text); }
+.rt-link { flex: 1; min-width: 0; height: 26px; padding: 0 6px; border: 0; outline: 0; background: transparent; color: var(--fx-text); font: inherit; font-size: 0.8125rem; }
+.rt-table { flex-basis: 100%; display: flex; flex-wrap: wrap; }
+.rt-area { position: relative; }
+.rt-text { box-sizing: border-box; outline: 0; font-size: 0.875rem; line-height: 1.55; color: var(--fx-text); overflow-wrap: anywhere; }
+.rt-text p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--fx-subtle); pointer-events: none; }
+.rt-text img.ProseMirror-selectednode { outline: 2px solid var(--fx-primary); }
+.rt-text .selectedCell { background: var(--fx-blue-tint); }
+
+/* Formatted text: the same while writing and in the conversation */
+.rt-text p { margin: 0 0 0.4em; color: inherit; }
+.rt-text img { max-width: 100%; height: auto; }
+.rt-text :is(ul, ol) { margin: 0 0 0.4em; padding-left: 1.5em; }
+.rt-text blockquote { margin: 0.6em 0; padding-left: 10px; border-left: 2px solid var(--fx-border-strong); color: var(--fx-muted); }
+.rt-text table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0.4em 0; }
+:is(.tp-content, .rt-text) ul { list-style: disc; }
+:is(.tp-content, .rt-text) ol { list-style: decimal; }
+:is(.tp-content, .rt-text) :is(li, td, th) > p { margin: 0; }
+:is(.tp-content, .rt-text) :is(h1, h2, h3) { margin: 0.6em 0 0.3em; font-weight: 700; line-height: 1.3; letter-spacing: 0; color: inherit; }
+:is(.tp-content, .rt-text) :is(h1, h2, h3):first-child { margin-top: 0; }
+:is(.tp-content, .rt-text) h1 { font-size: 1.25rem; }
+:is(.tp-content, .rt-text) h2 { font-size: 1.0625rem; }
+:is(.tp-content, .rt-text) h3 { font-size: 0.9375rem; }
+:is(.tp-content, .rt-text) a:not([data-mention-user-id]) { color: var(--fx-blue); text-decoration: underline; }
+:is(.tp-content, .rt-text) pre { margin: 0.6em 0; padding: 8px 10px; border-radius: var(--fx-r-sm); background: var(--fx-surface-2); font-size: 0.8125rem; white-space: pre-wrap; }
+:is(.tp-content, .rt-text) :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--fx-surface-2); font-size: 0.8125rem; }
+/* Only our own tables get lines: emails use tables for layout. */
+.tp-content table:has(> colgroup) { display: table; width: 100%; }
+:is(.tp-content table:has(> colgroup), .rt-text) :is(td, th) { padding: 4px 8px; border: 1px solid var(--fx-border-strong); text-align: left; vertical-align: top; }

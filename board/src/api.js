@@ -228,15 +228,15 @@ export async function tags(id) {
   return data.tags || []
 }
 
-// Adds a note (internal unless told otherwise), optionally with files, to the ticket's conversation.
+// Adds a note (HTML, internal unless told otherwise), optionally with files, to the ticket's conversation.
 // files: [{ filename, mimeType, data }] where data is base64 without the "data:" prefix.
-// contentType 'text/html' is needed for @mentions: Zammad reads <a data-mention-user-id="…">
-// links in the body and subscribes (and notifies) those agents.
-export const addNote = (ticketId, body, files = [], contentType = 'text/plain', internal = true) =>
+// Zammad reads <a data-mention-user-id="…"> links in the body and subscribes (and notifies)
+// those agents, and stores data: images as part of the note.
+export const addNote = (ticketId, body, files = [], internal = true) =>
   request('POST', '/api/v1/ticket_articles', {
     ticket_id: ticketId,
     body,
-    content_type: contentType,
+    content_type: 'text/html',
     type: 'note',
     internal,
     attachments: files.map((f) => ({ filename: f.filename, data: f.data, 'mime-type': f.mimeType })),

@@ -9,7 +9,7 @@ import * as api from './api.js'
 import OwnerPicker from './OwnerPicker.vue'
 import SearchSelect from './SearchSelect.vue'
 import { groupParts } from './format.js'
-import { agentName, useMentions } from './useMentions.js'
+import { RichText, hasMentions, toBody } from './richText.js'
 import TagEditor from './TagEditor.vue'
 import HistoryList from './HistoryList.vue'
 import ChecklistPanel from './ChecklistPanel.vue'
@@ -462,7 +462,8 @@ async function onRemoveTag(tag) {
 
 // ----- note with attachments -----------------------------------------------
 
-const note = ref('')
+const note = ref('') // HTML
+const noteEl = ref(null)
 const files = ref([]) // { filename, mimeType, size, data }
 const sendingNote = ref(false)
 const fileInput = ref(null)
@@ -492,42 +493,19 @@ function onDropFiles(e) {
 }
 const removeFile = (i) => files.value.splice(i, 1)
 
-// ----- @mentions -------------------------------------------------------------
-// "@" or "@@" at the start of a word opens the agent list. Picked agents are
-// written as "@Name" in the textarea and sent as Zammad mention links.
-
-const noteEl = ref(null)
+// Mentions: agents with any access to the ticket's group.
 const canSee = (u) => (u.group_ids?.[ticket.value?.group_id] || u.group_ids?.[String(ticket.value?.group_id)] || []).length > 0
-const {
-  mention, mentionActive, mentionOptions, updateMention, pickMention, onMentionKey, toHtml, resetMentions,
-  onMentionBlur: onNoteBlur,
-} = useMentions({ text: note, el: noteEl, agents, canSee })
-
-// The note box grows with its text, up to 40% of the window; past that it scrolls.
-function fitNote() {
-  const el = noteEl.value
-  if (!el) return
-  const max = Math.round(window.innerHeight * 0.4)
-  el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, max)}px`
-  el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden'
-}
-watch(note, () => nextTick(fitNote))
+const mentionable = computed(() => agents.value.filter((u) => u.active !== false && canSee(u)))
 
 async function sendNote() {
-  const text = note.value.trim()
-  if (!text && !files.value.length) return
-  mention.value = null
+  const body = toBody(note.value)
+  if (sendingNote.value || (!body && !files.value.length)) return
   sendingNote.value = true
   try {
-    const { html, hasMentions } = toHtml(text || '(attachment)')
-    const saved = hasMentions
-      ? await api.addNote(props.ticketId, html, files.value, 'text/html')
-      : await api.addNote(props.ticketId, text || '(attachment)', files.value, 'text/plain', canEdit.value)
+    const saved = await api.addNote(props.ticketId, body || '(attachment)', files.value, canEdit.value)
     note.value = ''
     files.value = []
-    resetMentions()
-    if (hasMentions) flash(t('Note added. Mentioned agents were notified'))
+    if (hasMentions(body)) flash(t('Note added. Mentioned agents were notified'))
     thread.value = await api.articles(props.ticketId)
     emit('updated', { id: props.ticketId, updated_at: saved.updated_at || new Date().toISOString() })
     await nextTick()
@@ -537,11 +515,9 @@ async function sendNote() {
     else flash(t('Note not added: %s', e.message), true)
   } finally {
     sendingNote.value = false
+    await nextTick()
+    noteEl.value?.focus()
   }
-}
-function onNoteKey(e) {
-  if (onMentionKey(e)) return
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendNote()
 }
 
 // ----- misc -----------------------------------------------------------------
@@ -668,37 +644,18 @@ async function copyLink() {
           @drop.prevent="onDropFiles"
         >
           <div class="tp-compose-box">
-            <textarea
-              id="tp-note"
+            <RichText
               ref="noteEl"
-              :aria-label="canEdit ? t('Internal note') : t('Comment')"
               v-model="note"
-              rows="3"
+              :label="canEdit ? t('Internal note') : t('Comment')"
               :placeholder="canEdit ? t('Only agents can see notes. Type @ to mention a colleague, or drop files here.') : t('Write a comment, or drop files here.')"
               :disabled="sendingNote"
-              aria-autocomplete="list"
-              :aria-expanded="!!(mention && mentionOptions.length)"
-              @keydown="onNoteKey"
-              @input="canEdit && updateMention($event)"
-              @click="canEdit && updateMention($event)"
-              @blur="onNoteBlur"
-            ></textarea>
-            <ul v-if="mention && mentionOptions.length" class="tp-mentions" role="listbox" :aria-label="t('Mention an agent')">
-              <li
-                v-for="(u, i) in mentionOptions"
-                :key="u.id"
-                role="option"
-                :aria-selected="i === mentionActive"
-                :class="{ 'is-active': i === mentionActive }"
-                @mouseenter="mentionActive = i"
-                @mousedown.prevent="pickMention(u)"
-              >
-                <span class="op-avatar">{{ initialsOf(agentName(u)) }}</span>
-                <span class="tp-mention-name">{{ agentName(u) }}</span>
-                <span class="tp-mention-mail">{{ u.email }}</span>
-              </li>
-            </ul>
-            <p v-else-if="mention && !mentionOptions.length" class="tp-mentions is-empty">{{ t('No agent with access to this ticket matches “%s”', mention.query) }}</p>
+              :agents="mentionable"
+              :mentions="canEdit"
+              :no-match="(q) => t('No agent with access to this ticket matches “%s”', q)"
+              @submit="sendNote"
+              @files="addFiles"
+            />
             <ul v-if="files.length" class="tp-pending-files">
               <li v-for="(f, i) in files" :key="f.filename + i">
                 {{ f.filename }} <span class="tp-file-size">{{ sizeLabel(f.size) }}</span>
@@ -714,7 +671,7 @@ async function copyLink() {
                 <input ref="fileInput" type="file" multiple hidden @change="addFiles($event.target.files)" />
               </label>
               <span class="tp-hint">Ctrl / ⌘ + Enter</span>
-              <button class="bd-btn is-primary" type="submit" :disabled="sendingNote || (!note.trim() && !files.length)">
+              <button class="bd-btn is-primary" type="submit" :disabled="sendingNote || (!note && !files.length)">
                 {{ canEdit ? (sendingNote ? t('Adding note') : t('Add note')) : t('Add comment') }}
               </button>
             </div>

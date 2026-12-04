@@ -11,7 +11,7 @@ import * as api from './api.js'
 import OwnerPicker from './OwnerPicker.vue'
 import SearchSelect from './SearchSelect.vue'
 import { groupParts } from './format.js'
-import { agentName, htmlToText, useMentions } from './useMentions.js'
+import { RichText, agentName, textToHtml, toBody } from './richText.js'
 import { fmtDate, fmtTime, t, tName } from './i18n.js'
 import { isNew, isPending, toneOf } from './states.js'
 
@@ -29,7 +29,7 @@ const LAST_GROUP_KEY = `board-last-group:${props.me.id}`
 
 const store = {
   get(key) { try { return JSON.parse(localStorage.getItem(key) || 'null') } catch { return null } },
-  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage full or blocked */ } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true } catch { return false /* storage full or blocked */ } },
   remove(key) { try { localStorage.removeItem(key) } catch { /* blocked */ } },
 }
 
@@ -72,7 +72,7 @@ function defaultGroupId() {
 // ----- form ------------------------------------------------------------------
 
 const title = ref('')
-const text = ref('')
+const text = ref('') // description, HTML
 const groupId = ref(null)
 const ownerId = ref(1) // 1 = no owner
 const stateId = ref(defaultStateId())
@@ -97,7 +97,7 @@ const currentState = computed(() => props.states.find((s) => s.id === stateId.va
 const stateName = computed(() => currentState.value?.name || '')
 const isHigh = computed(() => /high/i.test(props.priorities[priorityId.value] || ''))
 const canCreate = computed(() => !!title.value.trim() && !!groupId.value && !creating.value)
-const hasContent = computed(() => !!(title.value.trim() || text.value.trim() || items.value.some((i) => i.text.trim()) || newItem.value.trim()))
+const hasContent = computed(() => !!(title.value.trim() || text.value || items.value.some((i) => i.text.trim()) || newItem.value.trim()))
 
 // ----- attachments (sent with the description) -------------------------------
 const MAX_FILE_MB = 10
@@ -153,31 +153,9 @@ function onOwner(id) {
   ownerNote.value = ''
 }
 
-// Description: grows with its content.
-function grow() {
-  const el = textEl.value
-  if (!el) return
-  // Fill the spare room; only grow past it when the text itself is longer (then the form scrolls).
-  // Measure the text, not the stretched box: take it out of the flex layout for a moment.
-  el.style.minHeight = '0px'
-  el.style.flex = 'none'
-  el.style.height = 'auto'
-  const content = el.scrollHeight + 2
-  el.style.flex = ''
-  el.style.height = ''
-  el.style.minHeight = `${Math.max(120, content)}px`
-}
-watch(text, () => nextTick(grow))
-
-// @mentions: agents with any access to the chosen group.
+// Mentions: agents with any access to the chosen group.
 const canSee = (u) => (u.group_ids?.[groupId.value] || u.group_ids?.[String(groupId.value)] || []).length > 0
-const {
-  mention, mentionActive, mentionOptions, picked, updateMention, pickMention, onMentionKey, onMentionBlur, toHtml, resetMentions,
-} = useMentions({ text, el: textEl, agents, canSee })
-const initialsOf = (t) => (t || '?').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
-function onTextKey(e) {
-  onMentionKey(e)
-}
+const mentionable = computed(() => agents.value.filter((u) => u.active !== false && canSee(u)))
 
 // ----- checklist -------------------------------------------------------------
 
@@ -235,8 +213,7 @@ const localSavedAt = ref(null)
 function snapshot() {
   return {
     title: title.value,
-    text: text.value,
-    picked: picked.value,
+    html: text.value,
     groupId: groupId.value,
     ownerId: ownerId.value,
     stateId: stateId.value,
@@ -254,8 +231,10 @@ function saveLocal() {
     return
   }
   const snap = snapshot()
-  store.set(LOCAL_KEY, snap)
-  localSavedAt.value = new Date(snap.savedAt)
+  // Images can be too big for the browser's storage: then keep the text at least.
+  const saved = store.set(LOCAL_KEY, snap) ||
+    store.set(LOCAL_KEY, { ...snap, html: snap.html.replace(/<img[^>]+src="data:[^>]*>/g, '') })
+  localSavedAt.value = saved ? new Date(snap.savedAt) : null
 }
 let saveTimer
 let restoring = false
@@ -268,15 +247,14 @@ watch([title, text, groupId, ownerId, stateId, priorityId, items, newItem], () =
 function applyForm(d) {
   restoring = true
   title.value = d.title || ''
-  text.value = d.text || ''
-  resetMentions(Array.isArray(d.picked) ? d.picked : [])
+  text.value = d.html ?? textToHtml(d.text || '', Array.isArray(d.picked) ? d.picked : [])
   if (d.groupId && groupList.value.some((g) => g.id === Number(d.groupId))) groupId.value = Number(d.groupId)
   ownerId.value = Number(d.ownerId) || 1
   if (d.stateId && props.states.some((s) => s.id === Number(d.stateId))) stateId.value = Number(d.stateId)
   if (d.priorityId && props.priorities[d.priorityId]) priorityId.value = Number(d.priorityId)
   items.value = toItems(d.items)
   newItem.value = ''
-  nextTick(() => { restoring = false; grow() })
+  nextTick(() => { restoring = false })
 }
 
 // ----- shared drafts ---------------------------------------------------------
@@ -309,7 +287,7 @@ async function loadDrafts() {
 function draftContent() {
   return {
     title: title.value.trim(),
-    body: text.value.trim() ? toHtml(text.value.trim()).html : '',
+    body: toBody(text.value),
     owner_id: ownerId.value !== 1 ? ownerId.value : '',
     state_id: stateId.value,
     priority_id: priorityId.value,
@@ -349,11 +327,9 @@ async function openShared(d) {
   try {
     const res = await api.sharedDraft(d.id)
     const c = res.shared_draft_content || {}
-    const body = htmlToText(c.body || '')
     applyForm({
       title: c.title,
-      text: body.text,
-      picked: body.picked,
+      html: c.body || '',
       groupId: d.group_id,
       ownerId: c.owner_id,
       stateId: c.state_id,
@@ -437,11 +413,11 @@ async function create() {
   }
   if (ownerId.value && ownerId.value !== 1) payload.owner_id = ownerId.value
   if (isPending(currentState.value)) payload.pending_time = api.defaultPendingTime()
-  const body = text.value.trim()
+  const body = toBody(text.value)
   if (body || files.value.length) {
     payload.article = {
       // Zammad needs a body when an article is sent; with only files, list their names.
-      body: body ? toHtml(body).html : `<p>${files.value.map((f) => f.filename.replace(/[&<>"']/g, '')).join(', ')}</p>`,
+      body: body || `<p>${files.value.map((f) => f.filename.replace(/[&<>"']/g, '')).join(', ')}</p>`,
       content_type: 'text/html',
       type: 'note',
       internal: false,
@@ -505,7 +481,6 @@ onMounted(async () => {
   }
   await nextTick()
   titleEl.value?.focus()
-  grow()
   const [list, clOn] = await Promise.all([api.agents(), api.checklistEnabled().catch(() => true), loadDrafts()])
   agents.value = list
   checklistOn.value = clOn
@@ -553,37 +528,15 @@ onBeforeUnmount(() => {
         <p v-if="tried && !title.trim()" id="ct-title-err" class="ct-error">{{ t('Add a title') }}</p>
 
         <div class="ct-desc">
-          <textarea
+          <RichText
             ref="textEl"
             v-model="text"
-            rows="3"
+            :label="t('Description')"
             :placeholder="t('Describe the work. Type @ to mention a colleague.')"
-            :aria-label="t('Description')"
-            aria-autocomplete="list"
-            :aria-expanded="!!(mention && mentionOptions.length)"
-            @keydown="onTextKey"
-            @input="updateMention"
-            @click="updateMention"
-            @blur="onMentionBlur"
-          ></textarea>
-          <ul v-if="mention && mentionOptions.length" class="tp-mentions is-below" role="listbox" :aria-label="t('Mention an agent')">
-            <li
-              v-for="(u, i) in mentionOptions"
-              :key="u.id"
-              role="option"
-              :aria-selected="i === mentionActive"
-              :class="{ 'is-active': i === mentionActive }"
-              @mouseenter="mentionActive = i"
-              @mousedown.prevent="pickMention(u)"
-            >
-              <span class="op-avatar">{{ initialsOf(agentName(u)) }}</span>
-              <span class="tp-mention-name">{{ agentName(u) }}</span>
-              <span class="tp-mention-mail">{{ u.email }}</span>
-            </li>
-          </ul>
-          <p v-else-if="mention && !mentionOptions.length" class="tp-mentions is-below is-empty">
-            {{ groupId ? t('No agent in %s matches “%s”', groupLabel(groupId), mention.query) : t('Pick a group first') }}
-          </p>
+            :agents="mentionable"
+            :no-match="(q) => (groupId ? t('No agent in %s matches “%s”', groupLabel(groupId), q) : t('Pick a group first'))"
+            @files="addFiles"
+          />
         </div>
 
         <ul v-if="files.length" class="ct-files" :aria-label="t('Attachments')">
