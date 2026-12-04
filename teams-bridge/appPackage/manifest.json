@@ -9,7 +9,7 @@
     "privacyUrl": "${WEBSITE_URL}",
     "termsOfUseUrl": "${WEBSITE_URL}"
   },
-  "name": { "short": "Live Chat", "full": "Website live chat" },
+  "name": { "short": "${APP_NAME}", "full": "Website live chat" },
   "description": {
     "short": "Answer website chats from a Teams channel.",
     "full": "Website visitors' chats show up in a Teams channel. Press Pick up and reply in the thread: your replies go to the visitor, and the transcript is saved in Zammad."

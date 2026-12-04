@@ -8,6 +8,7 @@
     "start": "node src/index.js",
     "test": "node --test",
     "e2e": "node scripts/e2e.js",
+    "playground": "node scripts/playground.js",
     "package": "node scripts/package.js"
   },
   "engines": {
@@ -18,5 +19,8 @@
     "@microsoft/teams.apps": "^2.2.1",
     "@microsoft/teams.cards": "^2.2.1",
     "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@microsoft/m365agentsplayground": "0.2.30"
   }
 }

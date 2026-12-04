@@ -165,7 +165,14 @@ example `npx serve demo`. Zammad refuses the chat from a `file://` page.
 ```sh
 npm test         # unit tests
 npm run e2e      # full chat flow against the running Zammad, with a fake Teams
+npm run playground  # the bridge with a local imitation of Teams to click through
 ```
+
+`npm run playground` opens [Microsoft 365 Agents Playground](https://learn.microsoft.com/microsoftteams/platform/toolkit/debug-your-agents-playground)
+at <http://localhost:56150>. It only needs the `ZAMMAD_*` settings in
+`teams-bridge/.env`: no tenant, Azure bot, tunnel or app upload. In **General**,
+post **@Live Chat setup** once. Tags and presence are off. Stop the normal
+bridge first if it uses the same Zammad, or both answer the chats.
 
 The e2e run plays a website visitor against the real Zammad. It checks pick-up,
 greeting, messages in both directions, HTML escaping, `take over`, `end`, missed
