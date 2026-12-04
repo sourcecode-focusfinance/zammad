@@ -414,14 +414,15 @@ a { text-decoration: none; }
   pointer-events: none;
 }
 .bd-card.is-saving { opacity: 0.6; pointer-events: none; }
-/* Priority color: a bar down the left edge, between the rounded corners. Absolute, so it never changes the card's size. */
+/* Priority color: a short bar on the left edge, next to the title's first line. Absolute, so it never changes the card's size. */
 .bd-card:is(.is-high-priority, .is-medium-priority, .is-low-priority)::before {
   content: '';
   position: absolute;
   left: 0;
-  top: var(--fx-r-md);
-  bottom: var(--fx-r-md);
+  top: 12px;
+  height: 20px;
   width: 3px;
+  border-radius: 0 2px 2px 0;
   background: var(--fx-red);
 }
 .bd-card.is-medium-priority::before { background: var(--fx-amber); }
@@ -1149,6 +1150,25 @@ a { text-decoration: none; }
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fx-muted) 45%, transparent) transparent; }
 }
+/* Firefox: the same scrollbar, drawn by scrollbars.js. */
+.own-scrollbars body * { scrollbar-width: none; }
+.own-scrollbars .bd-lane-body { padding-right: 5px; } /* room for it next to the cards */
+.sb-thumb {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fx-muted) 45%, transparent) padding-box;
+  user-select: none;
+  touch-action: none;
+}
+.sb-thumb[hidden] { display: none; }
+.sb-thumb.is-y { width: 9px; border-block-width: 0; }
+.sb-thumb.is-x { height: 9px; border-inline-width: 0; }
+.sb-thumb:is(:hover, :active) { background-color: color-mix(in srgb, var(--fx-muted) 70%, transparent); }
 
 /* ==========================================================================
  * Details column: a quiet property list
