@@ -114,26 +114,21 @@ async function onCreated({ ticket, checklistError }) {
   openTicket(ticket.id)
 }
 
-function onTicketUpdated(saved) {
+async function onTicketUpdated(saved) {
   const t = tickets.value.find((x) => x.id === saved.id)
-  if (t) Object.assign(t, saved)
-  else if (saved.number && saved.state_id && onBoard(saved)) tickets.value.push(saved) // made from a comment
+  if (t) return Object.assign(t, saved)
+  // Not on the board (e.g. made from a comment): the overviews decide if it belongs there.
+  try { await refreshTickets() } catch { /* next auto refresh will catch up */ }
 }
 
 // ----- data loading -------------------------------------------------------
-
-// Besides the user's overviews, the board shows tickets from groups they have "overview" access to.
-const onBoard = (t) => api.hasAccess(access.value, t.group_id, 'overview')
 
 // Same rule as Zammad: editing a ticket takes "change" access to its group.
 const canEdit = (t) => api.hasAccess(access.value, t.group_id, 'change')
 
 async function loadAccess() {
   access.value = await api.groupAccess(me.value)
-}
-
-// Forget chosen groups that left the filter. Needs the tickets: they add groups to it.
-function pruneGroupFilter() {
+  // Forget chosen groups the user can't see (any more).
   const kept = groupFilter.value.filter((id) => filterGroups.value.some((g) => g.id === id))
   if (kept.length !== groupFilter.value.length) groupFilter.value = kept
 }
@@ -161,19 +156,22 @@ async function loadAll() {
   }
 }
 
+// The board shows what is in the user's Zammad overviews, from groups they can read, plus
+// the tickets they are the customer of. Without this, colleagues sharing an organization
+// would get each other's tickets from groups they have no access to.
+const canSee = (t) => t.customer_id === me.value.id || api.hasAccess(access.value, t.group_id, 'read', 'overview')
+
 async function refreshTickets() {
-  const [data, ov] = await Promise.all([api.tickets(), api.overviews()])
-  const shown = new Map([...data.tickets.filter(onBoard), ...ov.tickets].map((t) => [t.id, t]))
+  const ov = await api.overviews()
   const rank = {}
   ov.overviews.forEach((o, i) => o.ticketIds.forEach((id) => (rank[id] ??= i)))
   overviewRank.value = rank
   // Keep local optimistic state for tickets still being saved.
   const pending = new Map(tickets.value.filter((t) => saving.value.has(t.id)).map((t) => [t.id, t]))
-  tickets.value = [...shown.values()].map((t) => pending.get(t.id) || t)
-  users.value = { ...users.value, ...data.users, ...ov.users }
-  orgs.value = { ...orgs.value, ...data.organizations, ...ov.organizations }
+  tickets.value = ov.tickets.filter(canSee).map((t) => pending.get(t.id) || t)
+  users.value = { ...users.value, ...ov.users }
+  orgs.value = { ...orgs.value, ...ov.organizations }
   lastSync.value = new Date()
-  pruneGroupFilter()
   refreshProgress()
 }
 
@@ -198,7 +196,6 @@ async function recheckUser() {
     me.value = await api.currentUser()
     useUserLocale(me.value)
     await loadAccess()
-    pruneGroupFilter()
   } catch (e) {
     if (e instanceof api.NotLoggedIn) status.value = 'login'
   }
@@ -255,11 +252,11 @@ const filtered = computed(() => ownerAndSearch.value.filter(inChosenGroups))
 
 const groupsWith = (...levels) =>
   groupList.value.filter((g) => g.active !== false && api.hasAccess(access.value, g.id, ...levels))
-// The filter lists the groups the user can read and those with tickets on the board
-// (e.g. the user is the customer), plus their parents so subgroups sit under the right one.
+// The filter lists the groups the user can read, plus their parents so subgroups sit under
+// the right one. Not every group on the board: as a customer, the user also gets tickets
+// from groups they have no access to.
 const filterGroups = computed(() => {
-  const ids = new Set([...groupsWith('read', 'overview').map((g) => g.id), ...tickets.value.map((t) => t.group_id)])
-  const names = groupList.value.filter((g) => ids.has(g.id)).map((g) => g.name)
+  const names = groupsWith('read', 'overview').map((g) => g.name)
   return groupList.value.filter((g) => names.some((n) => n === g.name || n.startsWith(`${g.name}::`)))
 })
 // Same rules as Zammad's own forms.
@@ -281,7 +278,7 @@ function visibleIn(col) {
   return isClosed(col) ? list.slice(0, CLOSED_LIMIT) : list
 }
 
-// A lane's cards in overview order; tickets in no overview come last.
+// A lane's cards in overview order.
 function laneCards(col) {
   const rank = (t) => overviewRank.value[t.id] ?? 1e6
   return [...visibleIn(col)].sort((a, b) => rank(a) - rank(b))

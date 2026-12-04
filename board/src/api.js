@@ -76,21 +76,6 @@ export async function groupAccess(user) {
 export const hasAccess = (access, groupId, ...levels) =>
   (access[groupId] || []).some((a) => a === 'full' || levels.includes(a))
 
-// All tickets the agent can read, plus the users they reference (owners, customers).
-export async function tickets({ perPage = 100, maxPages = 10 } = {}) {
-  const tickets = {}
-  const users = {}
-  const organizations = {}
-  for (let page = 1; page <= maxPages; page++) {
-    const data = await request('GET', `/api/v1/tickets?full=true&per_page=${perPage}&page=${page}`)
-    Object.assign(tickets, data.assets?.Ticket || {})
-    Object.assign(users, data.assets?.User || {})
-    Object.assign(organizations, data.assets?.Organization || {})
-    if ((data.record_ids || []).length < perPage) break
-  }
-  return { tickets: Object.values(tickets), users, organizations }
-}
-
 // The user's Zammad overviews, in Zammad's order, with their tickets. Zammad picks
 // them by the user's roles and group access.
 // Answers { overviews: [{ ticketIds }], tickets, users, organizations }.

@@ -26,6 +26,7 @@ Scripts (`scripts/`), all idempotent:
 - `003` - the board's OAuth app, client id `focus-board`, redirect from Zammad's
   `http_type` + `fqdn`.
 - `004` - colors for medium and low priority (the bar on the board's cards).
+- `005` - the "Board" overview: the tickets the board shows, for agents and customers.
 
 Initializers (`initializers/`):
 - `board_oauth.rb` - no "Authorize" screen for the `focus-board` app.
