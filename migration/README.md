@@ -25,6 +25,7 @@ Scripts (`scripts/`), all idempotent:
   (skipped without `TEAMS_BRIDGE_EMAIL` / `TEAMS_BRIDGE_PASSWORD`).
 - `003` - the board's OAuth app, client id `focus-board`, redirect from Zammad's
   `http_type` + `fqdn`.
+- `004` - colors for medium and low priority (the bar on the board's cards).
 
 Initializers (`initializers/`):
 - `board_oauth.rb` - no "Authorize" screen for the `focus-board` app.

@@ -21,11 +21,14 @@ const errorMessage = ref('')
 const me = ref(null)
 const states = ref([])
 const priorities = ref({})
+const priorityColors = ref({}) // priority id -> Zammad's ui_color
 const groupNames = ref({})
 const groupList = ref([]) // [{ id, name, active, shared_drafts }] for the new-ticket form
+const access = ref({}) // group id -> the user's access levels
 const users = ref({})
 const orgs = ref({})
 const tickets = ref([])
+const overviewRank = ref({}) // ticket id -> position of the first overview it is in
 const lastSync = ref(null)
 const checklistsOn = ref(false)
 const progress = ref({}) // ticketId -> { done, total }
@@ -94,7 +97,7 @@ const createOpen = ref(false)
 const createStateId = ref(null)
 let createOpener = null
 function openCreate(stateId = null) {
-  if (status.value !== 'ready') return
+  if (status.value !== 'ready' || !createGroups.value.length) return
   createOpener = document.activeElement
   createStateId.value = stateId
   createOpen.value = true
@@ -114,10 +117,23 @@ async function onCreated({ ticket, checklistError }) {
 function onTicketUpdated(saved) {
   const t = tickets.value.find((x) => x.id === saved.id)
   if (t) Object.assign(t, saved)
-  else if (saved.number && saved.state_id) tickets.value.push(saved) // made from a comment
+  else if (saved.number && saved.state_id && onBoard(saved)) tickets.value.push(saved) // made from a comment
 }
 
 // ----- data loading -------------------------------------------------------
+
+// Besides the user's overviews, the board shows tickets from groups they have "overview" access to.
+const onBoard = (t) => api.hasAccess(access.value, t.group_id, 'overview')
+
+// Same rule as Zammad: editing a ticket takes "change" access to its group.
+const canEdit = (t) => api.hasAccess(access.value, t.group_id, 'change')
+
+async function loadAccess() {
+  access.value = await api.groupAccess(me.value)
+  // Forget chosen groups the user can't see (any more).
+  const kept = groupFilter.value.filter((id) => filterGroups.value.some((g) => g.id === id))
+  if (kept.length !== groupFilter.value.length) groupFilter.value = kept
+}
 
 async function loadAll() {
   try {
@@ -126,8 +142,10 @@ async function loadAll() {
     const [st, pr, gr] = await Promise.all([api.ticketStates(), api.ticketPriorities(), api.groups()])
     states.value = st
     priorities.value = Object.fromEntries(pr.map((p) => [p.id, p.name]))
+    priorityColors.value = Object.fromEntries(pr.map((p) => [p.id, p.ui_color || '']))
     groupNames.value = Object.fromEntries(gr.map((g) => [g.id, g.name]))
     groupList.value = gr.map((g) => ({ id: g.id, name: g.name, active: g.active, shared_drafts: g.shared_drafts }))
+    await loadAccess()
     checklistsOn.value = await api.checklistEnabled()
     await refreshTickets()
     status.value = 'ready'
@@ -141,12 +159,16 @@ async function loadAll() {
 }
 
 async function refreshTickets() {
-  const data = await api.tickets()
+  const [data, ov] = await Promise.all([api.tickets(), api.overviews()])
+  const shown = new Map([...data.tickets.filter(onBoard), ...ov.tickets].map((t) => [t.id, t]))
+  const rank = {}
+  ov.overviews.forEach((o, i) => o.ticketIds.forEach((id) => (rank[id] ??= i)))
+  overviewRank.value = rank
   // Keep local optimistic state for tickets still being saved.
   const pending = new Map(tickets.value.filter((t) => saving.value.has(t.id)).map((t) => [t.id, t]))
-  tickets.value = data.tickets.map((t) => pending.get(t.id) || t)
-  users.value = { ...users.value, ...data.users }
-  orgs.value = { ...orgs.value, ...data.organizations }
+  tickets.value = [...shown.values()].map((t) => pending.get(t.id) || t)
+  users.value = { ...users.value, ...data.users, ...ov.users }
+  orgs.value = { ...orgs.value, ...data.organizations, ...ov.organizations }
   lastSync.value = new Date()
   refreshProgress()
 }
@@ -171,6 +193,7 @@ async function recheckUser() {
   try {
     me.value = await api.currentUser()
     useUserLocale(me.value)
+    await loadAccess()
   } catch (e) {
     if (e instanceof api.NotLoggedIn) status.value = 'login'
   }
@@ -225,7 +248,12 @@ const ownerAndSearch = computed(() => {
 })
 const filtered = computed(() => ownerAndSearch.value.filter(inChosenGroups))
 
-const filterGroups = computed(() => groupList.value.filter((g) => g.active !== false))
+const groupsWith = (...levels) =>
+  groupList.value.filter((g) => g.active !== false && api.hasAccess(access.value, g.id, ...levels))
+const filterGroups = computed(() => groupsWith('overview'))
+// Same rules as Zammad's own forms.
+const createGroups = computed(() => groupsWith('create'))
+const moveGroupIds = computed(() => groupsWith('create', 'change').map((g) => g.id))
 const groupCounts = computed(() =>
   Object.fromEntries(filterGroups.value.map((g) => [g.id, ownerAndSearch.value.filter((t) => inGroup(t, g.id)).length])),
 )
@@ -240,6 +268,12 @@ const byState = computed(() => {
 function visibleIn(col) {
   const list = byState.value[col.id] || []
   return isClosed(col) ? list.slice(0, CLOSED_LIMIT) : list
+}
+
+// A lane's cards in overview order; tickets in no overview come last.
+function laneCards(col) {
+  const rank = (t) => overviewRank.value[t.id] ?? 1e6
+  return [...visibleIn(col)].sort((a, b) => rank(a) - rank(b))
 }
 
 const counts = computed(() => {
@@ -348,6 +382,7 @@ async function onDrop(e, col) {
   try {
     const saved = await api.updateTicket(id, changes)
     Object.assign(tk, saved)
+    if (isClosed(col)) delete overviewRank.value[id] // the next refresh knows for sure
     justMoved.value = id
     setTimeout(() => { if (justMoved.value === id) justMoved.value = null }, 1400)
     showToast(changes.pending_time
@@ -400,7 +435,7 @@ const syncLabel = computed(() =>
       <kbd>/</kbd>
     </label>
     <div class="pg-right">
-      <button v-if="status === 'ready'" class="bd-btn is-primary pg-new" type="button" :title="t('New ticket (C)')" aria-keyshortcuts="c" @click="openCreate()">
+      <button v-if="status === 'ready' && createGroups.length" class="bd-btn is-primary pg-new" type="button" :title="t('New ticket (C)')" aria-keyshortcuts="c" @click="openCreate()">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
         {{ t('New ticket') }}
       </button>
@@ -476,6 +511,8 @@ const syncLabel = computed(() =>
           :states="columns"
           :priorities="priorities"
           :group-names="groupNames"
+          :move-group-ids="moveGroupIds"
+          :access="access"
           :me-id="me?.id"
           :board-url="boardHome"
           @merged="onMerged"
@@ -558,7 +595,7 @@ const syncLabel = computed(() =>
               <h2>{{ label(col.name) }}</h2>
               <span class="bd-lane-count">{{ (byState[col.id] || []).length }}</span>
               <button
-                v-if="!isClosed(col)"
+                v-if="!isClosed(col) && createGroups.length"
                 type="button"
                 class="bd-lane-add"
                 :title="t('New ticket in %s', label(col.name))"
@@ -571,15 +608,17 @@ const syncLabel = computed(() =>
 
             <div class="bd-lane-body">
               <TicketCard
-                v-for="tk in visibleIn(col)"
+                v-for="tk in laneCards(col)"
                 :key="tk.id"
                 :ticket="tk"
                 :customer="userName(tk.customer_id)"
                 :owner="ownerOf(tk)"
                 :group="groupNames[tk.group_id] || t('Group %s', tk.group_id)"
                 :priority="priorities[tk.priority_id] || ''"
+                :priority-color="priorityColors[tk.priority_id]"
                 :checklist="progress[tk.id]"
                 :saving="saving.has(tk.id)"
+                :locked="!canEdit(tk)"
                 :just-moved="justMoved === tk.id"
                 :selected="openId === tk.id"
                 :class="{ 'is-dragging': dragging === tk.id }"
@@ -611,6 +650,8 @@ const syncLabel = computed(() =>
           :states="columns"
           :priorities="priorities"
           :group-names="groupNames"
+          :move-group-ids="moveGroupIds"
+          :access="access"
           :me-id="me?.id"
           @close="closeTicket"
           @merged="onMerged"
@@ -630,7 +671,7 @@ const syncLabel = computed(() =>
       <div class="tp-scrim" @click="closeCreate"></div>
       <CreateTicket
         :me="me"
-        :groups="groupList"
+        :groups="createGroups"
         :states="columns"
         :priorities="priorities"
         :initial-state-id="createStateId"

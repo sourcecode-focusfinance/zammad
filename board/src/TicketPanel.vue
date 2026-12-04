@@ -25,6 +25,8 @@ const props = defineProps({
   states: { type: Array, default: () => [] }, // visible board states
   priorities: { type: Object, default: () => ({}) }, // id -> name
   groupNames: { type: Object, default: () => ({}) }, // id -> name
+  moveGroupIds: { type: Array, default: () => [] }, // groups the agent can move tickets to
+  access: { type: Object, default: () => ({}) }, // group id -> the user's access levels
   meId: { type: Number, default: null },
 })
 const emit = defineEmits(['close', 'updated', 'merged', 'login', 'open', 'progress'])
@@ -32,6 +34,14 @@ const emit = defineEmits(['close', 'updated', 'merged', 'login', 'open', 'progre
 const MAX_FILE_MB = 10
 
 const loading = ref(true)
+// Same rules as Zammad, by the ticket's group.
+const canEdit = computed(() => api.hasAccess(props.access, ticket.value?.group_id, 'change'))
+// Your own ticket (you are its customer): Zammad takes your comments, unless you
+// are an agent who can read its group.
+const canComment = computed(() =>
+  canEdit.value ||
+  (ticket.value?.customer_id === props.meId && !api.hasAccess(props.access, ticket.value?.group_id, 'read')))
+const canCreate = computed(() => api.hasAccess(props.access, ticket.value?.group_id, 'create'))
 const error = ref('')
 const ticket = ref(null)
 const users = ref({})
@@ -263,16 +273,17 @@ const customer = computed(() => users.value[ticket.value?.customer_id] || null)
 const orgName = computed(() => orgs.value[ticket.value?.organization_id]?.name || '')
 const currentState = computed(() => props.states.find((s) => s.id === ticket.value?.state_id))
 const stateName = computed(() => currentState.value?.name || '')
-// Groups the agent can see, plus the ticket's own group even if it isn't listed.
+// Every group's name, plus the ticket's own group even if it isn't listed.
 const groupOptions = computed(() => ({
   ...props.groupNames,
   ...(ticket.value && !props.groupNames[ticket.value.group_id]
     ? { [ticket.value.group_id]: t('Group %s', ticket.value.group_id) }
     : {}),
 }))
-// Nested groups: show the group itself, with its parent muted in front.
+// Groups to move to, plus the ticket's own. Nested groups: show the group itself, with its parent muted in front.
 const groupList = computed(() =>
   Object.entries(groupOptions.value)
+    .filter(([id]) => Number(id) === ticket.value?.group_id || props.moveGroupIds.includes(Number(id)))
     .map(([id, name]) => {
       const g = groupParts(name)
       return { id: Number(id), label: g.last, parent: g.parent, depth: g.depth, title: g.path, search: g.path, sort: g.path }
@@ -512,7 +523,7 @@ async function sendNote() {
     const { html, hasMentions } = toHtml(text || '(attachment)')
     const saved = hasMentions
       ? await api.addNote(props.ticketId, html, files.value, 'text/html')
-      : await api.addNote(props.ticketId, text || '(attachment)', files.value)
+      : await api.addNote(props.ticketId, text || '(attachment)', files.value, 'text/plain', canEdit.value)
     note.value = ''
     files.value = []
     resetMentions()
@@ -598,7 +609,7 @@ async function copyLink() {
                   <span v-if="a.to" class="tp-to">{{ t('to %s', a.to) }}</span>
                   <span v-else-if="fromCustomer(a) && groupName" class="tp-to" :title="groupShort.path">{{ t('to %s', groupShort.last) }}<span v-if="groupShort.parent" class="tp-group-parent">{{ groupShort.parent }}</span></span>
                   <button
-                    v-if="a.sender !== 'System'"
+                    v-if="canCreate && a.sender !== 'System'"
                     type="button"
                     class="tp-quiet tp-split-btn"
                     :title="t('Create a ticket from this comment')"
@@ -646,7 +657,9 @@ async function copyLink() {
           </ol>
         </div>
 
+        <p v-if="!canComment" class="tp-readonly">{{ t('You can read this ticket, but not change it.') }}</p>
         <form
+          v-else
           class="tp-compose"
           :class="{ 'is-drop': dragOver }"
           @submit.prevent="sendNote"
@@ -658,16 +671,16 @@ async function copyLink() {
             <textarea
               id="tp-note"
               ref="noteEl"
-              :aria-label="t('Internal note')"
+              :aria-label="canEdit ? t('Internal note') : t('Comment')"
               v-model="note"
               rows="3"
-              :placeholder="t('Only agents can see notes. Type @ to mention a colleague, or drop files here.')"
+              :placeholder="canEdit ? t('Only agents can see notes. Type @ to mention a colleague, or drop files here.') : t('Write a comment, or drop files here.')"
               :disabled="sendingNote"
               aria-autocomplete="list"
               :aria-expanded="!!(mention && mentionOptions.length)"
               @keydown="onNoteKey"
-              @input="updateMention"
-              @click="updateMention"
+              @input="canEdit && updateMention($event)"
+              @click="canEdit && updateMention($event)"
               @blur="onNoteBlur"
             ></textarea>
             <ul v-if="mention && mentionOptions.length" class="tp-mentions" role="listbox" :aria-label="t('Mention an agent')">
@@ -702,7 +715,7 @@ async function copyLink() {
               </label>
               <span class="tp-hint">Ctrl / ⌘ + Enter</span>
               <button class="bd-btn is-primary" type="submit" :disabled="sendingNote || (!note.trim() && !files.length)">
-                {{ sendingNote ? t('Adding note') : t('Add note') }}
+                {{ canEdit ? (sendingNote ? t('Adding note') : t('Add note')) : t('Add comment') }}
               </button>
             </div>
           </div>
@@ -750,7 +763,7 @@ async function copyLink() {
               <dd>
                 <span class="tp-ghost-wrap has-dot" :class="`is-${toneOf(currentState)}`">
                   <span class="tp-dot" aria-hidden="true"></span>
-                  <select id="tp-state" class="tp-ghost" :value="ticket.state_id" :disabled="savingField === 'state'" @change="changeState($event.target.value)">
+                  <select id="tp-state" class="tp-ghost" :value="ticket.state_id" :disabled="!canEdit || savingField === 'state'" @change="changeState($event.target.value)">
                     <option v-for="s in states" :key="s.id" :value="s.id">{{ label(s.name) }}</option>
                   </select>
                 </span>
@@ -761,7 +774,7 @@ async function copyLink() {
               <dt><label for="tp-priority">{{ t('Priority') }}</label></dt>
               <dd>
                 <span class="tp-ghost-wrap">
-                  <select id="tp-priority" class="tp-ghost" :class="{ 'is-high': isHigh }" :value="ticket.priority_id" :disabled="savingField === 'priority'" @change="changePriority($event.target.value)">
+                  <select id="tp-priority" class="tp-ghost" :class="{ 'is-high': isHigh }" :value="ticket.priority_id" :disabled="!canEdit || savingField === 'priority'" @change="changePriority($event.target.value)">
                     <option v-for="(name, id) in priorities" :key="id" :value="Number(id)">{{ label(name) }}</option>
                   </select>
                 </span>
@@ -777,7 +790,7 @@ async function copyLink() {
                   :class="{ 'is-empty': !(isPending && ticket.pending_time) }"
                   aria-labelledby="tp-reminder-label"
                   :aria-expanded="remindOpen"
-                  :disabled="savingField === 'reminder'"
+                  :disabled="!canEdit || savingField === 'reminder'"
                   @click="toggleRemind"
                 >{{ isPending && ticket.pending_time ? fmt(ticket.pending_time) : t('Set reminder') }}</button>
                 <div v-if="remindOpen" class="tp-pop" role="menu" @keydown.esc.stop="remindOpen = false">
@@ -815,7 +828,7 @@ async function copyLink() {
                   :placeholder="t('No group')"
                   :search-label="t('Search groups')"
                   :empty-text="t('No groups match')"
-                  :disabled="savingField === 'group'"
+                  :disabled="!canEdit || savingField === 'group'"
                   @change="changeGroup"
                 />
               </dd>
@@ -829,7 +842,7 @@ async function copyLink() {
                   :group-id="ticket.group_id"
                   :me-id="meId"
                   :agents="agents"
-                  :disabled="savingField === 'owner'"
+                  :disabled="!canEdit || savingField === 'owner'"
                   @change="changeOwner"
                 />
               </dd>
@@ -856,7 +869,7 @@ async function copyLink() {
 
             <div class="tp-prop is-top">
               <dt>{{ t('Tags') }}</dt>
-              <dd><TagEditor :tags="tagList" :busy="tagBusy" @add="onAddTag" @remove="onRemoveTag" /></dd>
+              <dd :class="{ 'is-locked': !canEdit }"><TagEditor :tags="tagList" :busy="tagBusy || !canEdit" @add="onAddTag" @remove="onRemoveTag" /></dd>
             </div>
           </dl>
 
@@ -892,19 +905,21 @@ async function copyLink() {
         </div>
 
         <div v-else-if="sideTab === 'checklist'" class="tp-side-scroll">
-          <ChecklistPanel
-            :ticket-id="ticketId"
-            :checklist="checklist"
-            :loading="checklistLoading"
-            :load-error="checklistError"
-            @update="onChecklistUpdate"
-            @created="onChecklistLinked"
-            @deleted="onChecklistLinked(null)"
-            @error="(text) => flash(text, true)"
-            @login="emit('login')"
-            @open="(id) => emit('open', id)"
-            @retry="loadChecklist"
-          />
+          <fieldset class="tp-lock" :disabled="!canEdit">
+            <ChecklistPanel
+              :ticket-id="ticketId"
+              :checklist="checklist"
+              :loading="checklistLoading"
+              :load-error="checklistError"
+              @update="onChecklistUpdate"
+              @created="onChecklistLinked"
+              @deleted="onChecklistLinked(null)"
+              @error="(text) => flash(text, true)"
+              @login="emit('login')"
+              @open="(id) => emit('open', id)"
+              @retry="loadChecklist"
+            />
+          </fieldset>
         </div>
 
         <div v-else class="tp-side-scroll">
@@ -913,7 +928,7 @@ async function copyLink() {
 
         <footer class="tp-side-foot">
           <p class="tp-stamp">{{ t('Created %s', fmt(ticket.created_at)) }}<br />{{ t('Updated %s', fmt(ticket.updated_at)) }}</p>
-          <button v-if="!showMerge" type="button" class="tp-quiet" @click="showMerge = true; sideTab = 'details'">
+          <button v-if="canEdit && !showMerge" type="button" class="tp-quiet" @click="showMerge = true; sideTab = 'details'">
             <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 4v5a4 4 0 0 0 4 4h8M14 9l4 4-4 4M6 20v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             {{ t('Merge into another ticket') }}
           </button>

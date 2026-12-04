@@ -229,5 +229,9 @@
   "Created #%s, but it wasn't linked: %s": "#%s créé, mais non lié : %s",
   "Make ticket": "Créer un ticket",
   "%s ago": "il y a %s",
-  "just now": "à l’instant"
+  "just now": "à l’instant",
+  "You can read this ticket, but not change it.": "Vous pouvez lire ce ticket, mais pas le modifier.",
+  "Comment": "Commentaire",
+  "Write a comment, or drop files here.": "Écrivez un commentaire ou déposez des fichiers ici.",
+  "Add comment": "Ajouter un commentaire"
 }

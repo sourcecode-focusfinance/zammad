@@ -305,6 +305,7 @@ a { text-decoration: none; }
 }
 .bd-lane {
   flex: 1 0 240px;
+  min-width: 0; /* long text must not widen a lane */
   max-width: 320px;
   display: flex;
   flex-direction: column;
@@ -350,11 +351,13 @@ a { text-decoration: none; }
 .bd-lane-body {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable; /* same card width with or without a scrollbar */
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   padding: 2px 2px 12px;
 }
+
 .bd-lane-empty {
   margin: 0;
   padding: 2px 0;
@@ -411,16 +414,18 @@ a { text-decoration: none; }
   pointer-events: none;
 }
 .bd-card.is-saving { opacity: 0.6; pointer-events: none; }
-.bd-card.is-high::before {
+/* Priority color: a bar down the left edge, between the rounded corners. Absolute, so it never changes the card's size. */
+.bd-card:is(.is-high-priority, .is-medium-priority, .is-low-priority)::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 14px;
-  bottom: 14px;
+  top: var(--fx-r-md);
+  bottom: var(--fx-r-md);
   width: 3px;
-  border-radius: 0 2px 2px 0;
   background: var(--fx-red);
 }
+.bd-card.is-medium-priority::before { background: var(--fx-amber); }
+.bd-card.is-low-priority::before { background: var(--fx-blue); }
 .bd-card.is-moved { animation: bd-moved 1.4s ease-out; }
 @keyframes bd-moved {
   0%   { box-shadow: 0 0 0 2px var(--fx-accent); }
@@ -455,12 +460,13 @@ a { text-decoration: none; }
   gap: 6px;
   margin-top: auto;
   padding-top: 8px;
+  white-space: nowrap; /* one line, so every card lines up */
   font-size: 0.71875rem;
   color: var(--fx-muted);
   font-variant-numeric: tabular-nums;
 }
 .bd-number { color: var(--fx-subtle); }
-.bd-high { color: var(--fx-red); font-weight: 500; }
+.bd-high { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fx-red); font-weight: 500; }
 .bd-group {
   min-width: 0;
   overflow: hidden;
@@ -471,6 +477,7 @@ a { text-decoration: none; }
 .bd-time { margin-left: auto; flex: none; }
 .bd-avatar {
   flex: none;
+  box-sizing: border-box;
   width: 20px;
   height: 20px;
   border-radius: 50%;
@@ -1663,6 +1670,7 @@ a { text-decoration: none; }
 
 .bd-lane-add {
   align-self: center;
+  margin-block: -4px; /* must not make the lane's header taller */
   display: grid;
   place-items: center;
   width: 22px;
@@ -2157,3 +2165,9 @@ a { text-decoration: none; }
   text-overflow: ellipsis;
 }
 .tp-link:hover { background: var(--fx-surface-2); color: var(--fx-accent); }
+
+/* Ticket the agent can only read */
+.tp-readonly { margin: 0; padding: 14px 20px; font-size: 0.8125rem; color: var(--fx-muted); }
+.tp-lock { min-width: 0; margin: 0; padding: 0; border: 0; }
+.tp-lock:disabled [draggable="true"] { visibility: hidden; }
+.is-locked :is(.te-x, .te-add-btn) { display: none; }

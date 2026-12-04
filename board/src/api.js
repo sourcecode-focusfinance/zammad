@@ -56,7 +56,27 @@ export async function groups() {
   }
 }
 
-// All tickets the agent can see, plus the users they reference (owners, customers).
+// The user's access per group, { groupId: ['read', 'overview', ...] }: what is set
+// on the user plus what their active roles give. Zammad's /groups lists every group.
+export async function groupAccess(user) {
+  const roles = await request('GET', '/api/v1/roles?expand=true')
+  const own = roles.filter((r) => r.active && (user.role_ids || []).includes(r.id))
+  // Zammad ignores group access without the agent permission (it only names
+  // a role's permissions to agents).
+  if (!own.some((r) => (r.permissions || []).some((p) => p === 'ticket.agent' || p === 'ticket'))) return {}
+  const access = {}
+  for (const { group_ids } of [user, ...own]) {
+    for (const [id, levels] of Object.entries(group_ids || {})) {
+      access[id] = [...new Set([...(access[id] || []), ...[].concat(levels)])]
+    }
+  }
+  return access
+}
+// "full" covers every level.
+export const hasAccess = (access, groupId, ...levels) =>
+  (access[groupId] || []).some((a) => a === 'full' || levels.includes(a))
+
+// All tickets the agent can read, plus the users they reference (owners, customers).
 export async function tickets({ perPage = 100, maxPages = 10 } = {}) {
   const tickets = {}
   const users = {}
@@ -69,6 +89,29 @@ export async function tickets({ perPage = 100, maxPages = 10 } = {}) {
     if ((data.record_ids || []).length < perPage) break
   }
   return { tickets: Object.values(tickets), users, organizations }
+}
+
+// The user's Zammad overviews, in Zammad's order, with their tickets. Zammad picks
+// them by the user's roles and group access.
+// Answers { overviews: [{ ticketIds }], tickets, users, organizations }.
+export async function overviews() {
+  const list = (await request('GET', '/api/v1/ticket_overviews')).filter((o) => o.count)
+  const views = await Promise.all(
+    list.map((o) => request('GET', `/api/v1/ticket_overviews?view=${encodeURIComponent(o.link)}`)),
+  )
+  const out = { overviews: [], tickets: [], users: {}, organizations: {} }
+  const seen = new Set()
+  views.forEach(({ assets = {}, index }) => {
+    const ticketIds = (index?.tickets || []).map((tk) => tk.id)
+    out.overviews.push({ ticketIds })
+    for (const id of ticketIds) {
+      if (!seen.has(id) && assets.Ticket?.[id]) out.tickets.push(assets.Ticket[id])
+      seen.add(id)
+    }
+    Object.assign(out.users, assets.User)
+    Object.assign(out.organizations, assets.Organization)
+  })
+  return out
 }
 
 export const updateTicket = (id, changes) => request('PUT', `/api/v1/tickets/${id}`, changes)
@@ -185,17 +228,17 @@ export async function tags(id) {
   return data.tags || []
 }
 
-// Adds an internal note, optionally with files, to the ticket's conversation.
+// Adds a note (internal unless told otherwise), optionally with files, to the ticket's conversation.
 // files: [{ filename, mimeType, data }] where data is base64 without the "data:" prefix.
 // contentType 'text/html' is needed for @mentions: Zammad reads <a data-mention-user-id="…">
 // links in the body and subscribes (and notifies) those agents.
-export const addNote = (ticketId, body, files = [], contentType = 'text/plain') =>
+export const addNote = (ticketId, body, files = [], contentType = 'text/plain', internal = true) =>
   request('POST', '/api/v1/ticket_articles', {
     ticket_id: ticketId,
     body,
     content_type: contentType,
     type: 'note',
-    internal: true,
+    internal,
     attachments: files.map((f) => ({ filename: f.filename, data: f.data, 'mime-type': f.mimeType })),
   })
 

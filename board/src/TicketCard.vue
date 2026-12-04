@@ -10,6 +10,8 @@ const props = defineProps({
   owner: { type: Object, default: null }, // { name, initials } or null when unassigned
   group: { type: String, default: '' },
   priority: { type: String, default: '' },
+  priorityColor: { type: String, default: '' }, // Zammad's ui_color: high-priority, medium-priority, low-priority
+  locked: { type: Boolean, default: false }, // no edit access: can't be dragged
   saving: { type: Boolean, default: false },
   justMoved: { type: Boolean, default: false },
   selected: { type: Boolean, default: false },
@@ -41,8 +43,8 @@ const reminder = computed(() =>
 <template>
   <article
     class="bd-card"
-    :class="{ 'is-saving': saving, 'is-high': isHigh && !compact, 'is-moved': justMoved, 'is-selected': selected, 'is-compact': compact }"
-    :draggable="!compact"
+    :class="{ 'is-saving': saving, [`is-${priorityColor}`]: priorityColor && !compact, 'is-moved': justMoved, 'is-selected': selected, 'is-compact': compact }"
+    :draggable="!compact && !locked"
     :aria-current="selected ? 'true' : undefined"
     @dragstart="$emit('dragstart', $event)"
     @dragend="$emit('dragend', $event)"
