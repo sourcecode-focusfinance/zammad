@@ -130,7 +130,10 @@ const canEdit = (t) => api.hasAccess(access.value, t.group_id, 'change')
 
 async function loadAccess() {
   access.value = await api.groupAccess(me.value)
-  // Forget chosen groups the user can't see (any more).
+}
+
+// Forget chosen groups that left the filter. Needs the tickets: they add groups to it.
+function pruneGroupFilter() {
   const kept = groupFilter.value.filter((id) => filterGroups.value.some((g) => g.id === id))
   if (kept.length !== groupFilter.value.length) groupFilter.value = kept
 }
@@ -170,6 +173,7 @@ async function refreshTickets() {
   users.value = { ...users.value, ...data.users, ...ov.users }
   orgs.value = { ...orgs.value, ...data.organizations, ...ov.organizations }
   lastSync.value = new Date()
+  pruneGroupFilter()
   refreshProgress()
 }
 
@@ -194,6 +198,7 @@ async function recheckUser() {
     me.value = await api.currentUser()
     useUserLocale(me.value)
     await loadAccess()
+    pruneGroupFilter()
   } catch (e) {
     if (e instanceof api.NotLoggedIn) status.value = 'login'
   }
@@ -250,7 +255,13 @@ const filtered = computed(() => ownerAndSearch.value.filter(inChosenGroups))
 
 const groupsWith = (...levels) =>
   groupList.value.filter((g) => g.active !== false && api.hasAccess(access.value, g.id, ...levels))
-const filterGroups = computed(() => groupsWith('overview'))
+// The filter lists the groups the user can read and those with tickets on the board
+// (e.g. the user is the customer), plus their parents so subgroups sit under the right one.
+const filterGroups = computed(() => {
+  const ids = new Set([...groupsWith('read', 'overview').map((g) => g.id), ...tickets.value.map((t) => t.group_id)])
+  const names = groupList.value.filter((g) => ids.has(g.id)).map((g) => g.name)
+  return groupList.value.filter((g) => names.some((n) => n === g.name || n.startsWith(`${g.name}::`)))
+})
 // Same rules as Zammad's own forms.
 const createGroups = computed(() => groupsWith('create'))
 const moveGroupIds = computed(() => groupsWith('create', 'change').map((g) => g.id))
