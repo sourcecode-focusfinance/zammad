@@ -800,8 +800,8 @@ async function copyLink() {
 
       <!-- Right: details / history -->
       <aside class="tp-side" :aria-label="t('Ticket details')">
-        <MergeBox v-if="showMerge" :ticket="ticket" :states="states" @merged="onMerged" @cancel="showMerge = false" @login="emit('login')" />
-        <LinkBox v-if="showLink" :ticket="ticket" :linked-ids="linkedIds" :states="states" @linked="onLinked" @cancel="showLink = false" @login="emit('login')" />
+        <MergeBox v-if="showMerge" :ticket="ticket" :states="states" :agents="agents" @merged="onMerged" @cancel="showMerge = false" @login="emit('login')" />
+        <LinkBox v-if="showLink" :ticket="ticket" :linked-ids="linkedIds" :states="states" :agents="agents" @linked="onLinked" @cancel="showLink = false" @login="emit('login')" />
         <div class="tp-side-actions">
           <button v-if="canEdit" class="tp-actbtn" type="button" @click="showLink = true">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="6" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="19" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 7v10M18 9c0 5-12 3-12 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -1015,6 +1015,7 @@ async function copyLink() {
           <LinkedTickets
             :groups="linkGroups"
             :states="states"
+            :agents="agents"
             :can-edit="canEdit"
             :mode="mode"
             :unlinking="unlinking"
@@ -1029,6 +1030,7 @@ async function copyLink() {
           <LinkedTickets
             :groups="linkGroups"
             :states="states"
+            :agents="agents"
             :can-edit="canEdit"
             :mode="mode"
             :unlinking="unlinking"

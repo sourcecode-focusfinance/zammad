@@ -2149,12 +2149,14 @@ a { text-decoration: none; }
   text-decoration: none;
 }
 .tp-link:focus-visible { outline: none; }
-.tp-link-num { flex: none; min-width: 2.5em; color: var(--fx-subtle); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .tp-link-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .tp-link-title { overflow-wrap: anywhere; }
 .tp-link:hover .tp-link-title, .tp-link:focus-visible .tp-link-title { color: var(--fx-accent); }
 .tp-link-state { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; color: var(--fx-subtle); }
 .tp-link-state .tp-dot { background: var(--bd-tone); }
+/* state, then the assigned agent (nothing when unassigned) */
+.tp-link-meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tp-link-owner { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; color: var(--fx-subtle); }
 
 /* Grip and ×: real 28px controls inside the row, shown on hover / focus */
 .tp-link-handle, .tp-link-x {
@@ -2335,9 +2337,9 @@ a { text-decoration: none; }
 .lm-item:hover .lm-tick { border-color: var(--fx-muted); }
 .lm-item.is-picked .lm-tick, .lm-item.is-linked .lm-tick { border-color: var(--fx-accent); background: var(--fx-accent); color: var(--fx-on-brand); }
 .lm-foot-btns { display: flex; gap: 8px; margin-left: auto; }
-.lm-num { flex: none; min-width: 3.5em; padding-top: 1px; color: var(--fx-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .lm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .lm-title { line-height: 1.4; overflow-wrap: anywhere; }
+.lm-owner { color: var(--fx-muted); }
 .lm-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 0.75rem; color: var(--fx-subtle); }
 .lm-state { display: inline-flex; align-items: center; gap: 5px; }
 .lm-state .tp-dot { background: var(--bd-tone); }
@@ -2404,7 +2406,6 @@ button.lm-step:not(:disabled):hover { color: var(--fx-text); }
 .lm-diag.is-pair .lm-node { flex: 0 1 auto; }
 .lm-node.is-self { background: var(--fx-surface-2); color: var(--fx-text); }
 .lm-node.is-other { border: 1px dashed var(--fx-border-strong); color: var(--fx-subtle); }
-.lm-node-num { margin-right: 6px; color: var(--fx-subtle); font-variant-numeric: tabular-nums; }
 /* the branch: an elbow from the node above */
 .lm-branch { position: relative; display: flex; min-width: 0; padding-left: 30px; }
 .lm-branch::before {

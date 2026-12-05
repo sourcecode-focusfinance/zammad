@@ -6,11 +6,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as api from './api.js'
 import { fmtAge, t, tName } from './i18n.js'
+import { agentName } from './richText.js'
 import { toneOf } from './states.js'
 
 const props = defineProps({
   ticket: { type: Object, required: true }, // the source ticket
   states: { type: Array, default: () => [] },
+  agents: { type: Array, default: () => [] }, // to name each ticket's owner
 })
 const emit = defineEmits(['merged', 'cancel', 'login'])
 
@@ -32,6 +34,11 @@ let timer
 let seq = 0
 
 const stateOf = (r) => props.states.find((s) => s.id === r.state_id)
+// The assigned agent's name; '' when nobody is (owner 1 = Zammad's "nobody").
+const ownerOf = (r) => {
+  const u = r.owner_id && r.owner_id !== 1 ? props.agents.find((a) => a.id === r.owner_id) : null
+  return u ? agentName(u) : ''
+}
 const asList = (found) => (Array.isArray(found) ? found : found?.tickets || []).filter((tk) => tk.id !== props.ticket.id)
 const trimmed = computed(() => query.value.trim().replace(/^#/, ''))
 const showingRecent = computed(() => !trimmed.value)
@@ -177,11 +184,11 @@ onBeforeUnmount(() => clearTimeout(timer))
                 @mousemove="active = i"
                 @click="pick(r)"
               >
-                <span class="lm-num">#{{ r.number }}</span>
                 <span class="lm-main">
                   <span class="lm-title">{{ r.title || t('(no title)') }}</span>
                   <span class="lm-meta">
                     <span class="lm-state" :class="`is-${toneOf(stateOf(r) || { name: r.state })}`"><span class="tp-dot"></span>{{ tName(stateOf(r)?.name || r.state) }}</span>
+                    <span v-if="ownerOf(r)" class="lm-owner" :title="t('Owner')">{{ ownerOf(r) }}</span>
                     <span v-if="r.group">{{ r.group }}</span>
                     <span v-if="r.updated_at">{{ fmtAge(r.updated_at) }}</span>
                   </span>
@@ -197,9 +204,9 @@ onBeforeUnmount(() => clearTimeout(timer))
         <!-- Step 2: confirm -->
         <div v-else class="lm-body mm-confirm">
           <div class="mm-flow" aria-hidden="true">
-            <span class="lm-node is-self"><span class="lm-node-num">#{{ ticket.number }}</span>{{ ticket.title }}</span>
+            <span class="lm-node is-self">{{ ticket.title }}</span>
             <svg class="mm-arrow" viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span class="lm-node is-self"><span class="lm-node-num">#{{ target.number }}</span>{{ target.title }}</span>
+            <span class="lm-node is-self">{{ target.title }}</span>
           </div>
           <p class="mm-text">
             {{ t("Its messages move to #%s and this ticket is closed as merged. This can't be undone.", target.number) }}

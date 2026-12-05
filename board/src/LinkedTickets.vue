@@ -6,11 +6,13 @@
 import { nextTick, ref, watch } from 'vue'
 import * as api from './api.js'
 import { t, tName } from './i18n.js'
+import { agentName } from './richText.js'
 import { toneOf } from './states.js'
 
 const props = defineProps({
   groups: { type: Array, required: true }, // [{ type, items: [ticket] }]
   states: { type: Array, default: () => [] },
+  agents: { type: Array, default: () => [] }, // to name each ticket's owner
   canEdit: { type: Boolean, default: false },
   mode: { type: String, default: 'drawer' },
   unlinking: { type: Number, default: null }, // id of the ticket being unlinked
@@ -25,6 +27,11 @@ const label = (type, n) =>
     : type === 'child' ? (n > 1 ? t('Child tickets') : t('Child ticket'))
       : t('Linked tickets')
 const stateOf = (lt) => props.states.find((s) => s.id === lt.state_id)
+// The assigned agent's name; '' when nobody is (owner 1 = Zammad's "nobody").
+const ownerOf = (lt) => {
+  const u = lt.owner_id && lt.owner_id !== 1 ? props.agents.find((a) => a.id === lt.owner_id) : null
+  return u ? agentName(u) : ''
+}
 
 // A moved or just-linked row blinks once so the eye can find it.
 const flashing = ref(new Set())
@@ -119,7 +126,7 @@ const dropLine = (g, index) => {
           class="tp-link"
           :href="api.boardTicketUrl(lt.id, mode === 'page')"
           @click.exact.prevent="emit('open', lt.id)"
-        ><span class="tp-link-num">#{{ lt.number }}</span><span class="tp-link-body"><span class="tp-link-title">{{ lt.title }}</span><span v-if="stateOf(lt)" class="tp-link-state" :class="`is-${toneOf(stateOf(lt))}`"><span class="tp-dot"></span>{{ tName(stateOf(lt).name) }}</span></span></a>
+        ><span class="tp-link-body"><span class="tp-link-title">{{ lt.title }}</span><span v-if="stateOf(lt) || ownerOf(lt)" class="tp-link-meta"><span v-if="stateOf(lt)" class="tp-link-state" :class="`is-${toneOf(stateOf(lt))}`"><span class="tp-dot"></span>{{ tName(stateOf(lt).name) }}</span><span v-if="ownerOf(lt)" class="tp-link-owner" :title="t('Owner')">{{ ownerOf(lt) }}</span></span></span></a>
         <button
           v-if="canEdit"
           type="button"
