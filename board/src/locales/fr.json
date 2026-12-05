@@ -319,5 +319,20 @@
   "Deadline set for %s": "Échéance fixée au %s",
   "Deadline removed": "Échéance supprimée",
   "Repeats: %s": "Se répète : %s",
-  "Due: %s": "Échéance : %s"
+  "Due: %s": "Échéance : %s",
+  "Weekly": "Chaque semaine",
+  "Monthly": "Chaque mois",
+  "Yearly": "Chaque année",
+  "How often": "Fréquence",
+  "Every": "Tous les",
+  "month": "mois",
+  "months": "mois",
+  "Every month": "Chaque mois",
+  "Every %s months": "Tous les %s mois",
+  "On": "Le",
+  "Starting": "À partir du",
+  "Next dates: %s": "Prochaines dates : %s",
+  "Every year on %s": "Chaque année le %s",
+  "Every month on day %s": "Chaque mois le %s",
+  "Every %s months on day %s": "Tous les %s mois le %s"
 }

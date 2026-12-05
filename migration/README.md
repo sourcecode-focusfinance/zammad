@@ -28,7 +28,8 @@ Scripts (`scripts/`), all idempotent:
 - `004` - colors for medium and low priority (the bar on the board's cards).
 - `005` - the "Board" overview: the tickets the board shows, for agents and customers.
 - `006` - repeating tickets (the board's "Repeat" row, under Reminder): ticket fields
-  `repeat_days` and `repeat_time` (shown to agents), `repeat_next_at` and
+  `repeat_days` (weekly), `repeat_months` + `repeat_start` (every 1-6 months or every
+  year, from a date) and `repeat_time` (shown to agents), `repeat_next_at` and
   `repeated_from` (hidden), the agent `repeat-bot` and its API token, the webhook and
   scheduler "Repeat: create next ticket". Once a repeating ticket is Done, the next one
   is created at the first chosen day and time after that. After it adds the fields,

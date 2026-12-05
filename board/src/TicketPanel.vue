@@ -17,6 +17,7 @@ import MergeBox from './MergeBox.vue'
 import LinkBox from './LinkBox.vue'
 import LinkedTickets from './LinkedTickets.vue'
 import RepeatPicker from './RepeatPicker.vue'
+import { isRepeating } from './repeat.js'
 import { stripQuoteHeadersHtml, stripQuoteHeadersText } from './quoteHeader.js'
 import { fmtAge, fmtDate, t, tName } from './i18n.js'
 import { isPending as isPendingState, toneOf, typeOf } from './states.js'
@@ -545,9 +546,9 @@ function onDeadlineInput(e) {
 }
 onBeforeUnmount(() => clearTimeout(deadlineTimer))
 
-// Repeat (RepeatPicker): weekdays and a time; the next ticket comes once this one is Done.
+// Repeat (RepeatPicker): weekdays, or every N months, and a time; the next ticket comes once this one is Done.
 const changeRepeat = (changes) =>
-  save('repeat', changes, changes.repeat_days.length ? t('Repeat saved') : t("Doesn't repeat any more"))
+  save('repeat', changes, isRepeating(changes) ? t('Repeat saved') : t("Doesn't repeat any more"))
 
 // ----- tags -----------------------------------------------------------------
 
@@ -933,6 +934,8 @@ async function copyLink() {
               <dd>
                 <RepeatPicker
                   :days="ticket.repeat_days || []"
+                  :months="ticket.repeat_months || ''"
+                  :start="ticket.repeat_start ? String(ticket.repeat_start).slice(0, 10) : ''"
                   :time="ticket.repeat_time || ''"
                   :next-at="ticket.repeat_next_at || ''"
                   :from="ticket.repeated_from || ''"

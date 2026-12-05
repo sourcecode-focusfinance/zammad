@@ -2491,6 +2491,10 @@ button.lm-step:not(:disabled):hover { color: var(--fx-text); }
 .rp-day.is-on { border-color: var(--fx-accent); background: var(--fx-accent); color: #fff; }
 .rp-day:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--fx-focus); }
 .rp-time .tp-datetime { width: 120px; height: 32px; font-size: 0.8125rem; }
+.rp-time .tp-datetime.rp-date { width: 150px; }
+.rp-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.rp-months { grid-template-columns: repeat(6, 1fr); }
+.rp-unit { font-size: 0.75rem; color: var(--fx-muted); }
 .rp-summary { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--fx-r-md); background: var(--fx-surface-2); font-size: 0.75rem; line-height: 1.45; color: var(--fx-muted); }
 .rp-summary strong { font-size: 0.8125rem; font-weight: 500; color: var(--fx-text); }
 

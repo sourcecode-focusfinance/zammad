@@ -10,6 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as api from './api.js'
 import OwnerPicker from './OwnerPicker.vue'
 import RepeatPicker from './RepeatPicker.vue'
+import { isRepeating } from './repeat.js'
 import SearchSelect from './SearchSelect.vue'
 import { groupParts } from './format.js'
 import { RichText, agentName, textToHtml, toBody } from './richText.js'
@@ -85,7 +86,8 @@ const toItems = (texts) => (texts || []).filter((t) => typeof t === 'string').ma
 
 const agents = ref([])
 const checklistOn = ref(false)
-const repeat = ref({ repeat_days: [], repeat_time: '' }) // RepeatPicker
+const NO_REPEAT = { repeat_days: [], repeat_months: '', repeat_start: null, repeat_time: '' }
+const repeat = ref({ ...NO_REPEAT }) // RepeatPicker
 const deadline = ref('') // "2026-12-24", ticket field deadline (migration 007)
 const tried = ref(false) // show "required" errors after the first try
 const creating = ref(false)
@@ -258,9 +260,12 @@ function applyForm(d) {
   if (d.stateId && props.states.some((s) => s.id === Number(d.stateId))) stateId.value = Number(d.stateId)
   if (d.priorityId && props.priorities[d.priorityId]) priorityId.value = Number(d.priorityId)
   deadline.value = /^\d{4}-\d{2}-\d{2}$/.test(d.deadline || '') ? d.deadline : ''
+  const r = d.repeat || {}
   repeat.value = {
-    repeat_days: Array.isArray(d.repeat?.repeat_days) ? d.repeat.repeat_days : [],
-    repeat_time: typeof d.repeat?.repeat_time === 'string' ? d.repeat.repeat_time : '',
+    repeat_days: Array.isArray(r.repeat_days) ? r.repeat_days : [],
+    repeat_months: typeof r.repeat_months === 'string' ? r.repeat_months : '',
+    repeat_start: /^\d{4}-\d{2}-\d{2}$/.test(r.repeat_start || '') ? r.repeat_start : null,
+    repeat_time: typeof r.repeat_time === 'string' ? r.repeat_time : '',
   }
   items.value = toItems(d.items)
   newItem.value = ''
@@ -426,7 +431,7 @@ async function create() {
     priority_id: priorityId.value,
   }
   if (ownerId.value && ownerId.value !== 1) payload.owner_id = ownerId.value
-  if (repeat.value.repeat_days.length) Object.assign(payload, repeat.value)
+  if (isRepeating(repeat.value)) Object.assign(payload, repeat.value)
   if (deadline.value) payload.deadline = deadline.value
   if (isPending(currentState.value)) payload.pending_time = api.defaultPendingTime()
   const body = toBody(text.value)
@@ -607,6 +612,8 @@ onBeforeUnmount(() => {
               <dd>
                 <RepeatPicker
                   :days="repeat.repeat_days"
+                  :months="repeat.repeat_months"
+                  :start="repeat.repeat_start || ''"
                   :time="repeat.repeat_time"
                   labelledby="ct-repeat-label"
                   @change="(r) => (repeat = r)"

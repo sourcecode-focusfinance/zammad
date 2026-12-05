@@ -2,8 +2,9 @@
 #
 # A ticket repeats on chosen weekdays at a time: once it is Done, the next ticket is
 # created at the first of those times after that. Set up here:
-#   - ticket fields repeat_days (Monday … Sunday, several) and repeat_time ("09:00"),
-#     shown to agents in Zammad's forms and on the board; repeat_next_at (when the
+#   - ticket fields repeat_days (Monday … Sunday, several), repeat_months (every 1 … 6
+#     months or every year, from the date in repeat_start, which wins over the days) and
+#     repeat_time ("09:00"), shown to agents in Zammad's forms and on the board; repeat_next_at (when the
 #     next ticket is due) and repeated_from (the previous ticket's number), hidden;
 #   - the agent repeat-bot and its API token, which the webhook acts as;
 #   - the webhook "Repeat: create next ticket": creates the next ticket through
@@ -39,6 +40,13 @@ fields = {
                         data_option: { future: true, past: true, diff: nil, default: nil, null: true } },
   'repeated_from'  => { display: 'Repeated from', data_type: 'input', position: 904, screens: {},
                         data_option: { type: 'text', maxlength: 50, default: '', null: true } },
+  'repeat_months'  => { display: 'Repeat every', data_type: 'select', position: 905, screens: agents_see,
+                        data_option: { options: [['1', 'Month'], ['2', '2 months'], ['3', '3 months'], ['4', '4 months'],
+                                                 ['5', '5 months'], ['6', '6 months'], ['12', 'Year']]
+                                         .map { |value, name| { value: value, name: name } },
+                                       customsort: 'on', default: '', null: true, nulloption: true, translate: true } },
+  'repeat_start'   => { display: 'Repeat from', data_type: 'date', position: 906, screens: agents_see,
+                        data_option: { future: true, past: true, diff: nil, default: nil, null: true } },
 }
 missing = fields.keys - Ticket.column_names
 fields.each do |name, spec|

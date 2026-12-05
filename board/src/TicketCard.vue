@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { boardTicketUrl } from './api.js'
 import { groupParts } from './format.js'
 import { fmtAge, fmtDate, t, tName } from './i18n.js'
-import { scheduleText } from './repeat.js'
+import { isRepeating, scheduleText } from './repeat.js'
 
 const props = defineProps({
   ticket: { type: Object, required: true },
@@ -34,9 +34,9 @@ const grp = computed(() => groupParts(props.group))
 const clDone = computed(() => !!props.checklist && props.checklist.done >= props.checklist.total)
 const isHigh = computed(() => /high/i.test(props.priority))
 
-// Labels: "Repeat" (repeat_days, migration 006) and "Due <date>" (deadline, migration 007).
-const repeats = computed(() => (props.ticket.repeat_days || []).length > 0)
-const schedule = computed(() => scheduleText(props.ticket.repeat_days, props.ticket.repeat_time))
+// Labels: "Repeat" (repeat_days / repeat_months, migration 006) and "Due <date>" (deadline, migration 007).
+const repeats = computed(() => isRepeating(props.ticket))
+const schedule = computed(() => scheduleText(props.ticket))
 const todayKey = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
