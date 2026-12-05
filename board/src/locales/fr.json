@@ -256,5 +256,6 @@
   "Formatting": "Mise en forme",
   "Text style": "Style de texte",
   "Text": "Texte",
-  "Heading %s": "Titre %s"
+  "Heading %s": "Titre %s",
+  "the \"Board\" overview is missing or not available to your role": "la vue « Board » est absente ou n’est pas disponible pour votre rôle"
 }

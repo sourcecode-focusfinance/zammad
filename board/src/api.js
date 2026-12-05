@@ -76,27 +76,18 @@ export async function groupAccess(user) {
 export const hasAccess = (access, groupId, ...levels) =>
   (access[groupId] || []).some((a) => a === 'full' || levels.includes(a))
 
-// The user's Zammad overviews, in Zammad's order, with their tickets. Zammad picks
-// them by the user's roles and group access.
-// Answers { overviews: [{ ticketIds }], tickets, users, organizations }.
-export async function overviews() {
-  const list = (await request('GET', '/api/v1/ticket_overviews')).filter((o) => o.count)
-  const views = await Promise.all(
-    list.map((o) => request('GET', `/api/v1/ticket_overviews?view=${encodeURIComponent(o.link)}`)),
-  )
-  const out = { overviews: [], tickets: [], users: {}, organizations: {} }
-  const seen = new Set()
-  views.forEach(({ assets = {}, index }) => {
-    const ticketIds = (index?.tickets || []).map((tk) => tk.id)
-    out.overviews.push({ ticketIds })
-    for (const id of ticketIds) {
-      if (!seen.has(id) && assets.Ticket?.[id]) out.tickets.push(assets.Ticket[id])
-      seen.add(id)
-    }
-    Object.assign(out.users, assets.User)
-    Object.assign(out.organizations, assets.Organization)
-  })
-  return out
+// The board's tickets: Zammad's "Board" overview (migration/scripts/005), only that one.
+// The other overviews are for Zammad's own pages. Zammad limits it to the user's access.
+// Answers { tickets, users, organizations }.
+export async function boardTickets() {
+  const { assets = {}, index } = await request('GET', '/api/v1/ticket_overviews?view=board')
+  // Zammad answers an empty index when the user has no such overview (missing, inactive, not their role).
+  if (!index?.overview) throw new Error(t('the "Board" overview is missing or not available to your role'))
+  return {
+    tickets: (index.tickets || []).map((tk) => assets.Ticket?.[tk.id]).filter(Boolean),
+    users: assets.User || {},
+    organizations: assets.Organization || {},
+  }
 }
 
 export const updateTicket = (id, changes) => request('PUT', `/api/v1/tickets/${id}`, changes)

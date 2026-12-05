@@ -28,7 +28,6 @@ const access = ref({}) // group id -> the user's access levels
 const users = ref({})
 const orgs = ref({})
 const tickets = ref([])
-const overviewRank = ref({}) // ticket id -> position of the first overview it is in
 const lastSync = ref(null)
 const checklistsOn = ref(false)
 const progress = ref({}) // ticketId -> { done, total }
@@ -156,16 +155,13 @@ async function loadAll() {
   }
 }
 
-// The board shows what is in the user's Zammad overviews, from groups they can read, plus
+// The board shows what is in the user's "Board" overview, from groups they can read, plus
 // the tickets they are the customer of. Without this, colleagues sharing an organization
 // would get each other's tickets from groups they have no access to.
 const canSee = (t) => t.customer_id === me.value.id || api.hasAccess(access.value, t.group_id, 'read', 'overview')
 
 async function refreshTickets() {
-  const ov = await api.overviews()
-  const rank = {}
-  ov.overviews.forEach((o, i) => o.ticketIds.forEach((id) => (rank[id] ??= i)))
-  overviewRank.value = rank
+  const ov = await api.boardTickets()
   // Keep local optimistic state for tickets still being saved.
   const pending = new Map(tickets.value.filter((t) => saving.value.has(t.id)).map((t) => [t.id, t]))
   tickets.value = ov.tickets.filter(canSee).map((t) => pending.get(t.id) || t)
@@ -278,12 +274,6 @@ function visibleIn(col) {
   return isClosed(col) ? list.slice(0, CLOSED_LIMIT) : list
 }
 
-// A lane's cards in overview order.
-function laneCards(col) {
-  const rank = (t) => overviewRank.value[t.id] ?? 1e6
-  return [...visibleIn(col)].sort((a, b) => rank(a) - rank(b))
-}
-
 const counts = computed(() => {
   const list = tickets.value.filter(inChosenGroups)
   return {
@@ -390,7 +380,6 @@ async function onDrop(e, col) {
   try {
     const saved = await api.updateTicket(id, changes)
     Object.assign(tk, saved)
-    if (isClosed(col)) delete overviewRank.value[id] // the next refresh knows for sure
     justMoved.value = id
     setTimeout(() => { if (justMoved.value === id) justMoved.value = null }, 1400)
     showToast(changes.pending_time
@@ -616,7 +605,7 @@ const syncLabel = computed(() =>
 
             <div class="bd-lane-body">
               <TicketCard
-                v-for="tk in laneCards(col)"
+                v-for="tk in visibleIn(col)"
                 :key="tk.id"
                 :ticket="tk"
                 :customer="userName(tk.customer_id)"
