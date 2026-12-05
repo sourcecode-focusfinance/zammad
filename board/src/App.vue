@@ -493,6 +493,7 @@ const syncLabel = computed(() =>
                 :priority="priorities[tk.priority_id] || ''"
                 :checklist="progress[tk.id]"
                 :pending="isPending(g)"
+                :done="isClosed(g)"
                 :selected="openId === tk.id"
                 @open="openTicket(tk.id)"
               />
@@ -614,6 +615,7 @@ const syncLabel = computed(() =>
                 :priority="priorities[tk.priority_id] || ''"
                 :priority-color="priorityColors[tk.priority_id]"
                 :checklist="progress[tk.id]"
+                :done="isClosed(col)"
                 :saving="saving.has(tk.id)"
                 :locked="!canEdit(tk)"
                 :just-moved="justMoved === tk.id"

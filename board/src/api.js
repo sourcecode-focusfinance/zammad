@@ -227,7 +227,8 @@ let agentsCache = null
 export function agents() {
   if (!agentsCache) {
     agentsCache = searchUsers('*', 500)
-      .then((list) => list.filter((u) => u.group_ids && Object.keys(u.group_ids).length))
+      // repeat-bot (migration 006) only creates repeated tickets: not someone to assign or mention
+      .then((list) => list.filter((u) => u.group_ids && Object.keys(u.group_ids).length && u.login !== 'repeat-bot'))
       .catch(() => {
         agentsCache = null
         return []
@@ -247,8 +248,13 @@ export const removeTag = (ticketId, item) =>
 export const history = (ticketId) => request('GET', `/api/v1/ticket_history/${ticketId}`)
 
 // Ticket search (used to pick a merge target)
-export const searchTickets = (query, limit = 8) =>
-  request('GET', `/api/v1/tickets/search?query=${encodeURIComponent(query)}&limit=${limit}`)
+// expand: each ticket also carries `group`, `state`, `owner`… as names.
+export const searchTickets = (query, limit = 8, { expand = false } = {}) =>
+  request('GET', `/api/v1/tickets/search?query=${encodeURIComponent(query)}&limit=${limit}${expand ? '&expand=true' : ''}`)
+
+// Latest tickets (most recently updated first), expanded like searchTickets(…, { expand: true }).
+export const recentTickets = (limit = 12) =>
+  request('GET', `/api/v1/tickets/search?query=*&sort_by=updated_at&order_by=desc&limit=${limit}&expand=true`)
 
 // Merge: moves the source ticket's conversation into the target and marks the source as merged.
 export const mergeTicket = (sourceId, targetNumber) =>
@@ -266,14 +272,30 @@ export async function ticketLinks(ticketId) {
     .filter((l) => l.ticket)
 }
 
-// Makes the ticket with number `parentNumber` the parent of ticket `childId`.
-export const linkAsParent = (parentNumber, childId) =>
+// Links ticket `ticketId` to the ticket with number `otherNumber`, which becomes its
+// `type` ('normal' | 'parent' | 'child'), as ticketLinks() reports it from `ticketId`.
+// Zammad wants "change" access to `ticketId` and "read" access to the other one.
+export const linkTicket = (type, otherNumber, ticketId) =>
   request('POST', '/api/v1/links/add', {
-    link_type: 'parent',
+    link_type: type,
     link_object_source: 'Ticket',
-    link_object_source_number: parentNumber,
+    link_object_source_number: otherNumber,
     link_object_target: 'Ticket',
-    link_object_target_value: childId,
+    link_object_target_value: ticketId,
+  })
+
+// Makes the ticket with number `parentNumber` the parent of ticket `childId`.
+export const linkAsParent = (parentNumber, childId) => linkTicket('parent', parentNumber, childId)
+
+// Removes a link as ticketLinks() lists it: `otherId` is `type` of `ticketId`.
+// Zammad's Link.remove deletes it whichever way round it was stored.
+export const unlinkTicket = (type, otherId, ticketId) =>
+  request('DELETE', '/api/v1/links/remove', {
+    link_type: type,
+    link_object_source: 'Ticket',
+    link_object_source_value: otherId,
+    link_object_target: 'Ticket',
+    link_object_target_value: ticketId,
   })
 
 export const userProfileUrl = (userId) => `${ZAMMAD_URL}/#user/profile/${userId}`

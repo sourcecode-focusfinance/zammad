@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { boardTicketUrl } from './api.js'
 import { groupParts } from './format.js'
 import { fmtAge, fmtDate, t, tName } from './i18n.js'
+import { scheduleText } from './repeat.js'
 
 const props = defineProps({
   ticket: { type: Object, required: true },
@@ -18,6 +19,7 @@ const props = defineProps({
   compact: { type: Boolean, default: false }, // list in the split view
   pending: { type: Boolean, default: false }, // show the reminder time instead of the age
   checklist: { type: Object, default: null }, // { done, total }
+  done: { type: Boolean, default: false }, // in a Done lane: a past deadline isn't overdue
 })
 const emit = defineEmits(['dragstart', 'dragend', 'open'])
 
@@ -32,6 +34,28 @@ const grp = computed(() => groupParts(props.group))
 const clDone = computed(() => !!props.checklist && props.checklist.done >= props.checklist.total)
 const isHigh = computed(() => /high/i.test(props.priority))
 
+// Labels: "Repeat" (repeat_days, migration 006) and "Due <date>" (deadline, migration 007).
+const repeats = computed(() => (props.ticket.repeat_days || []).length > 0)
+const labelCount = computed(() => (repeats.value ? 1 : 0) + (due.value ? 1 : 0))
+const schedule = computed(() => scheduleText(props.ticket.repeat_days, props.ticket.repeat_time))
+const todayKey = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+// deadline is a plain date ("2026-12-24"): read it as local noon, not UTC midnight.
+const due = computed(() => {
+  const value = props.ticket.deadline
+  if (!value) return null
+  const day = String(value).slice(0, 10)
+  const date = new Date(`${day}T12:00:00`)
+  const today = todayKey()
+  const tone = props.done ? 'done' : day < today ? 'overdue' : day === today ? 'today' : 'later'
+  // Number date: 24/12, with the year when it isn't this year (24/12/27).
+  const sameYear = day.slice(0, 4) === today.slice(0, 4)
+  const text = fmtDate(date, sameYear ? { day: '2-digit', month: '2-digit' } : { day: '2-digit', month: '2-digit', year: '2-digit' })
+  return { text, tone, title: t('Deadline %s', fmtDate(date, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })) }
+})
+
 const updated = computed(() => fmtAge(props.ticket.updated_at))
 const reminder = computed(() =>
   props.pending && props.ticket.pending_time
@@ -43,7 +67,7 @@ const reminder = computed(() =>
 <template>
   <article
     class="bd-card"
-    :class="{ 'is-saving': saving, [`is-${priorityColor}`]: priorityColor && !compact, 'is-moved': justMoved, 'is-selected': selected, 'is-compact': compact }"
+    :class="{ [`has-labels-${labelCount}`]: labelCount && !compact, 'is-saving': saving, [`is-${priorityColor}`]: priorityColor && !compact, 'is-moved': justMoved, 'is-selected': selected, 'is-compact': compact }"
     :draggable="!compact && !locked"
     :aria-current="selected ? 'true' : undefined"
     @dragstart="$emit('dragstart', $event)"
@@ -53,6 +77,15 @@ const reminder = computed(() =>
     <a class="bd-title" :href="boardTicketUrl(ticket.id, true)" :title="ticket.title" draggable="false" @click.stop="onTitleClick">
       {{ ticket.title }}
     </a>
+    <div v-if="repeats || due" class="bd-labels">
+      <span v-if="repeats" class="bd-label is-repeat" :title="t('Repeats: %s', schedule)">
+        <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="bd-label-text">{{ schedule }}</span>
+      </span>
+      <span v-if="due" class="bd-label is-due" :class="`is-${due.tone}`" :title="due.title">
+        {{ t('Due: %s', due.text) }}
+      </span>
+    </div>
     <div class="bd-meta">
       <p v-if="customer && !compact" class="bd-customer">{{ customer }}</p>
       <p v-if="grp.last" class="bd-groupline" :title="`${t('Group')}: ${grp.path}`">

@@ -1,9 +1,9 @@
 <script setup>
 // Ticket detail: conversation + note (with files) on the left; on the right
 // a Details / Checklist / History switch. Details covers state, reminder,
-// priority, group, owner, tags, checklist progress and merge.
+// priority, group, owner, tags, customer, checklist, linked tickets and merge.
 // mode "drawer" = pop-up over the board; mode "page" = the ticket page (next to the ticket list).
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import * as api from './api.js'
 import OwnerPicker from './OwnerPicker.vue'
@@ -14,6 +14,9 @@ import TagEditor from './TagEditor.vue'
 import HistoryList from './HistoryList.vue'
 import ChecklistPanel from './ChecklistPanel.vue'
 import MergeBox from './MergeBox.vue'
+import LinkBox from './LinkBox.vue'
+import LinkedTickets from './LinkedTickets.vue'
+import RepeatPicker from './RepeatPicker.vue'
 import { stripQuoteHeadersHtml, stripQuoteHeadersText } from './quoteHeader.js'
 import { fmtAge, fmtDate, t, tName } from './i18n.js'
 import { isPending as isPendingState, toneOf, typeOf } from './states.js'
@@ -55,7 +58,7 @@ const panel = ref(null)
 const threadEnd = ref(null)
 const scroller = ref(null) // the conversation's scroll area
 
-const sideTab = ref('details') // details | checklist | history
+const sideTab = ref('details') // details | linked | history
 const historyEntries = ref([])
 const historyUsers = ref({})
 const historyLoading = ref(false)
@@ -85,7 +88,6 @@ async function load() {
     thread.value = arts
     tagList.value = tg
     checklistOn.value = clOn
-    if (!clOn && sideTab.value === 'checklist') sideTab.value = 'details'
     loadChecklist()
     loadLinks()
     scrollToLatest()
@@ -114,8 +116,7 @@ watch(sideTab, (t) => t === 'history' && loadHistory())
 
 // ----- checklist ------------------------------------------------------------
 // The single copy of the ticket's checklist. ChecklistPanel changes it through
-// `update` (an updater function); the tab label, the header chip and the
-// Details row all read `checklistProgress`.
+// `update` (an updater function); the board's card reads `checklistProgress`.
 const checklistOn = ref(false) // admin setting "checklist"
 const checklist = ref(null)
 const checklistLoading = ref(false)
@@ -153,14 +154,16 @@ const onChecklistUpdate = (fn) => (checklist.value = fn(checklist.value))
 watch(checklistProgress, (p) =>
   emit('progress', { ticketId: props.ticketId, progress: p ? { done: p.done, total: p.total } : null }),
 )
-const checklistOpen = computed(() => !!checklistProgress.value && checklistProgress.value.done < checklistProgress.value.total)
 function onChecklistLinked(checklistId) {
   ticket.value = { ...ticket.value, checklist_id: checklistId }
   emit('updated', { id: props.ticketId, checklist_id: checklistId })
 }
 
 // ----- linked tickets ---------------------------------------------------------
-// Parent first, then children, then plain links; each shown by title only.
+// Parent first, then children, then plain links. Within a group, agents can
+// drag them into any order: Zammad's links have no position, so the board keeps
+// it in ticket.preferences.board_link_order (ticket ids). Preferences changes
+// don't show in History and send no notification.
 const links = ref([])
 async function loadLinks() {
   try {
@@ -173,16 +176,69 @@ async function loadLinks() {
 const linkGroups = computed(() => {
   const out = []
   for (const type of ['parent', 'child', 'normal']) {
-    const items = links.value.filter((l) => l.type === type).map((l) => l.ticket)
+    const items = sortByLinkOrder(links.value.filter((l) => l.type === type).map((l) => l.ticket))
     if (items.length) out.push({ type, items })
   }
   return out
 })
-const linkLabel = (type, n) =>
-  type === 'parent' ? (n > 1 ? t('Parent tickets') : t('Parent ticket'))
-    : type === 'child' ? (n > 1 ? t('Child tickets') : t('Child ticket'))
-      : t('Linked tickets')
-
+const linkOrder = computed(() => (ticket.value?.preferences?.board_link_order || []).map(Number))
+function sortByLinkOrder(items) {
+  const pos = (id) => {
+    const i = linkOrder.value.indexOf(id)
+    return i === -1 ? Infinity : i
+  }
+  return [...items].sort((a, b) => pos(a.id) - pos(b.id)) // stable: unknown ones keep Zammad's order
+}
+async function saveLinkOrder(ids) {
+  const before = ticket.value.preferences
+  ticket.value = { ...ticket.value, preferences: { ...(before || {}), board_link_order: ids } }
+  try {
+    await api.updateTicket(props.ticketId, { preferences: { board_link_order: ids } })
+  } catch (e) {
+    ticket.value = { ...ticket.value, preferences: before }
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Order not saved'), true)
+  }
+}
+// Moves ticket `id` to `index` within its group and saves the order of all groups.
+function moveLink(type, id, index) {
+  const group = linkGroups.value.find((g) => g.type === type)
+  if (!group) return false
+  const list = [...group.items]
+  const from = list.findIndex((x) => x.id === id)
+  if (from === -1 || index < 0 || index >= list.length || from === index) return false
+  const [it] = list.splice(from, 1)
+  list.splice(index, 0, it)
+  const ids = linkGroups.value.flatMap((g) => (g.type === type ? list : g.items).map((x) => x.id))
+  saveLinkOrder(ids)
+  return true
+}
+const flashLinkIds = ref([]) // tickets just linked: LinkedTickets blinks them
+// Reloads the links, then blinks the ones that weren't there before.
+async function reloadLinksAndFlash() {
+  const before = new Set(links.value.map((l) => l.ticket.id))
+  await loadLinks()
+  flashLinkIds.value = links.value.map((l) => l.ticket.id).filter((id) => !before.has(id))
+}
+const linkedIds = computed(() => links.value.map((l) => l.ticket.id))
+const showLink = ref(false)
+function onLinked() {
+  reloadLinksAndFlash()
+  flash(t('Linked'))
+}
+const unlinking = ref(null) // id of the ticket being unlinked
+async function unlink(type, other) {
+  unlinking.value = other.id
+  try {
+    await api.unlinkTicket(type, other.id, props.ticketId)
+    links.value = links.value.filter((l) => !(l.type === type && l.ticket.id === other.id))
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Not unlinked: %s', e.message), true)
+  } finally {
+    unlinking.value = null
+  }
+}
 // ----- comment -> new ticket -----------------------------------------------------
 // The new ticket gets the comment as its first (internal) note, the same group
 // and customer, and becomes a child of this ticket.
@@ -230,12 +286,50 @@ async function createFromArticle(a) {
     } catch (e) {
       flash(t("Created #%s, but it wasn't linked: %s", created.number, e.message), true)
     }
-    loadLinks()
+    reloadLinksAndFlash()
   } catch (e) {
     if (e instanceof api.NotLoggedIn) emit('login')
     else flash(t('Ticket not created: %s', e.message), true)
   } finally {
     splitting.value = false
+  }
+}
+
+// ----- checklist item -> new ticket ----------------------------------------------
+// The item's text becomes the title of a new ticket (same group and customer),
+// which becomes a child of this ticket; the item then leaves the checklist.
+const makingTicketId = ref(null)
+async function itemToTicket(item) {
+  if (makingTicketId.value) return
+  makingTicketId.value = item.id
+  try {
+    const created = await api.createTicket({
+      title: item.text.slice(0, 250),
+      group_id: ticket.value.group_id,
+      customer_id: ticket.value.customer_id,
+    })
+    emit('updated', created)
+    let linked = true
+    try {
+      await api.linkAsParent(ticket.value.number, created.id)
+    } catch (e) {
+      linked = false
+      flash(t("Created #%s, but it wasn't linked: %s", created.number, e.message), true)
+    }
+    try {
+      await api.deleteChecklistItem(item.id)
+      onChecklistUpdate((c) => c && { ...c, items: c.items.filter((i) => i.id !== item.id) })
+    } catch (e) {
+      flash(t('Created #%s, but the item is still on the checklist: %s', created.number, e.message), true)
+      linked = false
+    }
+    if (linked) flash(t('Created #%s as a child of this ticket', created.number))
+    reloadLinksAndFlash()
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) emit('login')
+    else flash(t('Ticket not created: %s', e.message), true)
+  } finally {
+    makingTicketId.value = null
   }
 }
 
@@ -429,6 +523,31 @@ const localValue = computed(() => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 })
 const onCustomReminder = (e) => e.target.value && setReminder(new Date(e.target.value).toISOString())
+
+// Deadline (migration 007): a plain date, "" clears it.
+// A date field reports a valid date while the year is still being typed (0002, 0020,
+// 0202 …): save on Enter or leaving the field, or after a pause, and only a real year.
+let deadlineTimer
+const deadlineOf = () => (ticket.value?.deadline ? String(ticket.value.deadline).slice(0, 10) : '')
+function commitDeadline(el) {
+  clearTimeout(deadlineTimer)
+  if (el.validity?.badInput) return // half-typed date: wait
+  const value = el.value
+  if (value === deadlineOf()) return
+  if (value && !(Number(value.slice(0, 4)) >= 1970)) return // year not typed yet
+  save('deadline', { deadline: value || null }, value ? t('Deadline set for %s', fmtDate(`${value}T12:00:00`, { day: 'numeric', month: 'long' })) : t('Deadline removed'))
+}
+function onDeadlineInput(e) {
+  clearTimeout(deadlineTimer)
+  const el = e.target
+  if (!el.value) return // cleared: saved when leaving the field
+  deadlineTimer = setTimeout(() => commitDeadline(el), 1500)
+}
+onBeforeUnmount(() => clearTimeout(deadlineTimer))
+
+// Repeat (RepeatPicker): weekdays and a time; the next ticket comes once this one is Done.
+const changeRepeat = (changes) =>
+  save('repeat', changes, changes.repeat_days.length ? t('Repeat saved') : t("Doesn't repeat any more"))
 
 // ----- tags -----------------------------------------------------------------
 
@@ -679,9 +798,26 @@ async function copyLink() {
         </form>
       </div>
 
-      <!-- Right: details / checklist / history -->
+      <!-- Right: details / history -->
       <aside class="tp-side" :aria-label="t('Ticket details')">
+        <MergeBox v-if="showMerge" :ticket="ticket" :states="states" @merged="onMerged" @cancel="showMerge = false" @login="emit('login')" />
+        <LinkBox v-if="showLink" :ticket="ticket" :linked-ids="linkedIds" :states="states" @linked="onLinked" @cancel="showLink = false" @login="emit('login')" />
         <div class="tp-side-actions">
+          <button v-if="canEdit" class="tp-actbtn" type="button" @click="showLink = true">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="6" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="19" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 7v10M18 9c0 5-12 3-12 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            {{ t('Link') }}
+          </button>
+          <button
+            v-if="canEdit"
+            class="tp-actbtn"
+            type="button"
+            :title="t('Merge into another ticket')"
+            @click="showMerge = true"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 4v5a4 4 0 0 0 4 4h8M14 9l4 4-4 4M6 20v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            {{ t('Merge') }}
+          </button>
+          <span class="tp-side-actions-gap" aria-hidden="true"></span>
           <button class="tp-iconbtn is-boxed" type="button" :title="t('Copy link to this ticket')" :aria-label="t('Copy link to this ticket')" @click="copyLink">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -704,11 +840,10 @@ async function copyLink() {
           </a>
         </div>
 
-        <div class="bd-seg is-track bd-seg-full" :class="{ 'is-three': checklistOn }" role="tablist">
+        <div class="bd-seg is-track bd-seg-full" role="tablist">
           <button type="button" role="tab" class="bd-seg-btn" :aria-selected="sideTab === 'details'" :aria-pressed="sideTab === 'details'" @click="sideTab = 'details'">{{ t('Details') }}</button>
-          <button v-if="checklistOn" type="button" role="tab" class="bd-seg-btn" :aria-selected="sideTab === 'checklist'" :aria-pressed="sideTab === 'checklist'" @click="sideTab = 'checklist'">
-            {{ t('Checklist') }}<span v-if="checklistProgress" class="tp-tab-count">{{ checklistProgress.done }}/{{ checklistProgress.total }}</span>
-            <span v-if="checklistOpen" class="tp-tab-dot" role="status" :aria-label="t('%s checklist items still open', checklistProgress.total - checklistProgress.done)"></span>
+          <button type="button" role="tab" class="bd-seg-btn" :aria-selected="sideTab === 'linked'" :aria-pressed="sideTab === 'linked'" @click="sideTab = 'linked'">
+            {{ t('Linked') }}<span v-if="links.length" class="tp-tab-count">{{ links.length }}</span>
           </button>
           <button type="button" role="tab" class="bd-seg-btn" :aria-selected="sideTab === 'history'" :aria-pressed="sideTab === 'history'" @click="sideTab = 'history'">{{ t('History') }}</button>
         </div>
@@ -776,6 +911,39 @@ async function copyLink() {
               </dd>
             </div>
 
+            <div class="tp-prop">
+              <dt><label for="tp-deadline">{{ t('Deadline') }}</label></dt>
+              <dd>
+                <input
+                  id="tp-deadline"
+                  class="tp-ghost tp-date"
+                  :class="{ 'is-empty': !ticket.deadline }"
+                  type="date"
+                  :value="ticket.deadline ? String(ticket.deadline).slice(0, 10) : ''"
+                  :disabled="!canEdit || savingField === 'deadline'"
+                  @input="onDeadlineInput"
+                  @blur="commitDeadline($event.target)"
+                  @keydown.enter.prevent="commitDeadline($event.target)"
+                />
+              </dd>
+            </div>
+
+            <div class="tp-prop">
+              <dt id="tp-repeat-label">{{ t('Repeat') }}</dt>
+              <dd>
+                <RepeatPicker
+                  :days="ticket.repeat_days || []"
+                  :time="ticket.repeat_time || ''"
+                  :next-at="ticket.repeat_next_at || ''"
+                  :from="ticket.repeated_from || ''"
+                  :number="String(ticket.number || '')"
+                  :disabled="!canEdit || savingField === 'repeat'"
+                  labelledby="tp-repeat-label"
+                  @change="changeRepeat"
+                />
+              </dd>
+            </div>
+
             <div class="tp-prop is-top">
               <dt>{{ t('Group') }}</dt>
               <dd>
@@ -805,25 +973,6 @@ async function copyLink() {
               </dd>
             </div>
 
-            <div v-if="checklistOn" class="tp-prop">
-              <dt id="tp-checklist-label">{{ t('Checklist') }}</dt>
-              <dd>
-                <button
-                  type="button"
-                  class="tp-ghost-btn tp-cl-prop"
-                  :class="{ 'is-empty': !checklistProgress }"
-                  :aria-label="checklistProgress ? t('Checklist: %s of %s done. Open the checklist', checklistProgress.done, checklistProgress.total) : t('Checklist: none. Open the checklist')"
-                  @click="sideTab = 'checklist'"
-                >
-                  <template v-if="checklistProgress">
-                    <span class="cl-bar" aria-hidden="true"><span class="cl-bar-fill" :style="{ width: `${checklistProgress.pct}%` }"></span></span>
-                    <span class="tp-cl-count">{{ checklistProgress.done }}/{{ checklistProgress.total }}</span>
-                  </template>
-                  <template v-else>{{ checklistLoading ? t('Loading') : t('None') }}</template>
-                </button>
-              </dd>
-            </div>
-
             <div class="tp-prop is-top">
               <dt>{{ t('Tags') }}</dt>
               <dd :class="{ 'is-locked': !canEdit }"><TagEditor :tags="tagList" :busy="tagBusy || !canEdit" @add="onAddTag" @remove="onRemoveTag" /></dd>
@@ -842,41 +991,53 @@ async function copyLink() {
             </div>
           </section>
 
-          <section v-for="g in linkGroups" :key="g.type" class="tp-person tp-links" :aria-label="linkLabel(g.type, g.items.length)">
-            <p class="tp-person-label">{{ linkLabel(g.type, g.items.length) }}</p>
-            <ul class="tp-link-list">
-              <li v-for="lt in g.items" :key="lt.id">
-                <a
-                  class="tp-link"
-                  :href="api.boardTicketUrl(lt.id, mode === 'page')"
-                  :title="`#${lt.number} ${lt.title}`"
-                  @click.exact.prevent="emit('open', lt.id)"
-                >{{ lt.title || `#${lt.number}` }}</a>
-              </li>
-            </ul>
+          <section v-if="checklistOn" class="tp-person tp-cl-section" :aria-label="t('Checklist')">
+            <p class="tp-person-label">{{ t('Checklist') }}</p>
+            <fieldset class="tp-lock" :disabled="!canEdit">
+              <ChecklistPanel
+                :ticket-id="ticketId"
+                :checklist="checklist"
+                :loading="checklistLoading"
+                :load-error="checklistError"
+                @update="onChecklistUpdate"
+                @created="onChecklistLinked"
+                @error="(text) => flash(text, true)"
+                @login="emit('login')"
+                @open="(id) => emit('open', id)"
+                @retry="loadChecklist"
+                :can-make-ticket="canCreate"
+                :making-ticket-id="makingTicketId"
+                @to-ticket="itemToTicket"
+              />
+            </fieldset>
           </section>
 
-          <section v-if="showMerge" class="tp-person">
-            <MergeBox :ticket="ticket" @merged="onMerged" @cancel="showMerge = false" @login="emit('login')" />
-          </section>
+          <LinkedTickets
+            :groups="linkGroups"
+            :states="states"
+            :can-edit="canEdit"
+            :mode="mode"
+            :unlinking="unlinking"
+            :move="moveLink"
+            :flash-ids="flashLinkIds"
+            @open="(id) => emit('open', id)"
+            @unlink="unlink"
+          />
         </div>
 
-        <div v-else-if="sideTab === 'checklist'" class="tp-side-scroll">
-          <fieldset class="tp-lock" :disabled="!canEdit">
-            <ChecklistPanel
-              :ticket-id="ticketId"
-              :checklist="checklist"
-              :loading="checklistLoading"
-              :load-error="checklistError"
-              @update="onChecklistUpdate"
-              @created="onChecklistLinked"
-              @deleted="onChecklistLinked(null)"
-              @error="(text) => flash(text, true)"
-              @login="emit('login')"
-              @open="(id) => emit('open', id)"
-              @retry="loadChecklist"
-            />
-          </fieldset>
+        <div v-else-if="sideTab === 'linked'" class="tp-side-scroll tp-linked-tab">
+          <LinkedTickets
+            :groups="linkGroups"
+            :states="states"
+            :can-edit="canEdit"
+            :mode="mode"
+            :unlinking="unlinking"
+            :move="moveLink"
+            :flash-ids="flashLinkIds"
+            empty-hint
+            @open="(id) => emit('open', id)"
+            @unlink="unlink"
+          />
         </div>
 
         <div v-else class="tp-side-scroll">
@@ -885,10 +1046,6 @@ async function copyLink() {
 
         <footer class="tp-side-foot">
           <p class="tp-stamp">{{ t('Created %s', fmt(ticket.created_at)) }}<br />{{ t('Updated %s', fmt(ticket.updated_at)) }}</p>
-          <button v-if="canEdit && !showMerge" type="button" class="tp-quiet" @click="showMerge = true; sideTab = 'details'">
-            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 4v5a4 4 0 0 0 4 4h8M14 9l4 4-4 4M6 20v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            {{ t('Merge into another ticket') }}
-          </button>
         </footer>
       </aside>
     </template>

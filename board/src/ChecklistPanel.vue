@@ -2,8 +2,8 @@
 // The ticket's checklist: title, progress, items (check, edit, delete, reorder)
 // and an "Add item" field. TicketPanel owns the checklist object; this
 // component changes it only through the `update` event, which carries an
-// updater function (old checklist -> new checklist, or null when deleted), so
-// the header chip, the Details row and the tab label all read the same data.
+// updater function (old checklist -> new checklist), so the header chip and
+// the board card read the same data. The checklist itself can't be deleted here.
 import { computed, nextTick, ref, watch } from 'vue'
 import * as api from './api.js'
 import { t } from './i18n.js'
@@ -13,8 +13,10 @@ const props = defineProps({
   checklist: { type: Object, default: null }, // { id, name, items: [{ id, text, checked, ticket_id }], tickets }
   loading: { type: Boolean, default: false },
   loadError: { type: String, default: '' },
+  canMakeTicket: { type: Boolean, default: false }, // offer "Turn into a ticket" on plain items
+  makingTicketId: { type: Number, default: null }, // item being turned into a ticket
 })
-const emit = defineEmits(['update', 'created', 'deleted', 'error', 'login', 'open', 'retry'])
+const emit = defineEmits(['update', 'created', 'error', 'login', 'open', 'retry', 'to-ticket'])
 
 const update = (fn) => emit('update', fn)
 const setItem = (id, changes) =>
@@ -49,7 +51,7 @@ function setPending(id, on) {
 
 const linked = (item) => (item.ticket_id ? props.checklist?.tickets?.[item.ticket_id] || null : null)
 
-// ----- create / delete the checklist -----------------------------------------
+// ----- create the checklist -----------------------------------------
 
 const creating = ref(false)
 const addInput = ref(null)
@@ -66,22 +68,6 @@ async function createChecklist() {
     fail(e, t('Checklist not added'))
   } finally {
     creating.value = false
-  }
-}
-
-const confirmDelete = ref(false)
-const deleting = ref(false)
-async function deleteChecklist() {
-  deleting.value = true
-  try {
-    await api.deleteChecklist(props.checklist.id)
-    confirmDelete.value = false
-    update(() => null)
-    emit('deleted')
-  } catch (e) {
-    fail(e, t('Checklist not deleted'))
-  } finally {
-    deleting.value = false
   }
 }
 
@@ -225,6 +211,17 @@ async function saveOrder(next) {
     fail(e, t('Order not saved'))
   }
 }
+// The moved item blinks once so the eye can follow it.
+const flashId = ref(null)
+let flashTimer
+function flash(id) {
+  clearTimeout(flashTimer)
+  flashId.value = null
+  nextTick(() => {
+    flashId.value = id
+    flashTimer = setTimeout(() => (flashId.value = null), 900)
+  })
+}
 function moveTo(id, index) {
   const list = [...items.value]
   const from = list.findIndex((i) => i.id === id)
@@ -232,6 +229,7 @@ function moveTo(id, index) {
   const [it] = list.splice(from, 1)
   list.splice(index, 0, it)
   saveOrder(list)
+  flash(id)
   return true
 }
 
@@ -328,7 +326,7 @@ const dropLine = (index) => {
           v-for="(item, index) in items"
           :key="item.id"
           class="cl-item"
-          :class="[{ 'is-checked': item.checked, 'is-pending': isPending(item.id), 'is-dragging': dragId === item.id }, dropLine(index)]"
+          :class="[{ 'is-checked': item.checked, 'is-pending': isPending(item.id), 'is-dragging': dragId === item.id, 'is-flash': flashId === item.id }, dropLine(index)]"
           @dragover="onDragOver($event, index)"
           @drop="onDrop"
         >
@@ -345,7 +343,7 @@ const dropLine = (index) => {
             @dragend="onDragEnd"
             @keydown="onHandleKey($event, index)"
           >
-            <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g></svg>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></g></svg>
           </span>
 
           <label class="cl-check" :title="item.ticket_id ? t('Ticks itself when the linked ticket is closed') : undefined">
@@ -390,6 +388,19 @@ const dropLine = (index) => {
           >{{ item.text || t('Untitled item') }}</button>
 
           <button
+            v-if="canMakeTicket && !item.ticket_id && item.text && typeof item.id === 'number'"
+            type="button"
+            class="cl-act"
+            :class="{ 'is-busy': makingTicketId === item.id }"
+            :aria-label="t('Turn “%s” into a ticket', item.text)"
+            :title="t('Turn into a ticket, a child of this one, and take it off the checklist')"
+            :disabled="isPending(item.id) || makingTicketId !== null"
+            @click="emit('to-ticket', item)"
+          >
+            <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+            {{ makingTicketId === item.id ? t('Creating') : t('Create ticket') }}
+          </button>
+          <button
             type="button"
             class="cl-x"
             :aria-label="t('Delete item %s', item.text || '').trim()"
@@ -397,7 +408,7 @@ const dropLine = (index) => {
             :disabled="isPending(item.id)"
             @click="removeItem(item)"
           >
-            <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
         </li>
       </ul>
@@ -415,17 +426,6 @@ const dropLine = (index) => {
         />
       </div>
 
-      <div class="cl-foot">
-        <button v-if="!confirmDelete" type="button" class="tp-quiet" @click="confirmDelete = true">
-          <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          {{ t('Delete checklist') }}
-        </button>
-        <div v-else class="cl-confirm" role="group" :aria-label="t('Confirm delete')">
-          <span>{{ !items.length ? t('Delete this checklist?') : items.length === 1 ? t('Delete this checklist and its 1 item?') : t('Delete this checklist and its %s items?', items.length) }}</span>
-          <button type="button" class="cl-btn is-danger" :disabled="deleting" @click="deleteChecklist">{{ deleting ? t('Deleting') : t('Delete') }}</button>
-          <button type="button" class="cl-btn" :disabled="deleting" @click="confirmDelete = false">{{ t('Cancel') }}</button>
-        </div>
-      </div>
     </template>
   </div>
 </template>

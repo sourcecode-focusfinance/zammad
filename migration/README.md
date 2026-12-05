@@ -27,11 +27,22 @@ Scripts (`scripts/`), all idempotent:
   `http_type` + `fqdn`.
 - `004` - colors for medium and low priority (the bar on the board's cards).
 - `005` - the "Board" overview: the tickets the board shows, for agents and customers.
+- `006` - repeating tickets (the board's "Repeat" row, under Reminder): ticket fields
+  `repeat_days` and `repeat_time` (shown to agents), `repeat_next_at` and
+  `repeated_from` (hidden), the agent `repeat-bot` and its API token, the webhook and
+  scheduler "Repeat: create next ticket". Once a repeating ticket is Done, the next one
+  is created at the first chosen day and time after that. After it adds the fields,
+  restart `zammad-railsserver`, `zammad-scheduler` and `zammad-websocket`.
+- `007` - deadline: ticket field `deadline` (a date, shown to agents), the board's
+  "Deadline" row and the "Due" label on cards (amber; red once passed). After it adds
+  the field, restart the same three services.
 
 Initializers (`initializers/`):
 - `board_oauth.rb` - no "Authorize" screen for the `focus-board` app.
 - `board_email_links.rb` - notification emails get an "Open ticket" button to
   the board. Rewritten on every boot, so recreated containers have it too.
+- `repeat_tickets.rb` - for repeating tickets (script `006`): computes when the next
+  ticket is due, and copies the text, checklist, tags and schedule to it.
 
 Checking on it:
 

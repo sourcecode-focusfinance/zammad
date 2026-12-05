@@ -9,6 +9,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as api from './api.js'
 import OwnerPicker from './OwnerPicker.vue'
+import RepeatPicker from './RepeatPicker.vue'
 import SearchSelect from './SearchSelect.vue'
 import { groupParts } from './format.js'
 import { RichText, agentName, textToHtml, toBody } from './richText.js'
@@ -84,6 +85,8 @@ const toItems = (texts) => (texts || []).filter((t) => typeof t === 'string').ma
 
 const agents = ref([])
 const checklistOn = ref(false)
+const repeat = ref({ repeat_days: [], repeat_time: '' }) // RepeatPicker
+const deadline = ref('') // "2026-12-24", ticket field deadline (migration 007)
 const tried = ref(false) // show "required" errors after the first try
 const creating = ref(false)
 const formError = ref('')
@@ -218,6 +221,8 @@ function snapshot() {
     ownerId: ownerId.value,
     stateId: stateId.value,
     priorityId: priorityId.value,
+    deadline: deadline.value,
+    repeat: repeat.value,
     items: [...items.value.map((i) => i.text), ...(newItem.value.trim() ? [newItem.value.trim()] : [])],
     sharedDraftId: sharedDraftId.value,
     savedAt: new Date().toISOString(),
@@ -238,7 +243,7 @@ function saveLocal() {
 }
 let saveTimer
 let restoring = false
-watch([title, text, groupId, ownerId, stateId, priorityId, items, newItem], () => {
+watch([title, text, groupId, ownerId, stateId, priorityId, deadline, repeat, items, newItem], () => {
   if (restoring) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(saveLocal, 600)
@@ -252,6 +257,11 @@ function applyForm(d) {
   ownerId.value = Number(d.ownerId) || 1
   if (d.stateId && props.states.some((s) => s.id === Number(d.stateId))) stateId.value = Number(d.stateId)
   if (d.priorityId && props.priorities[d.priorityId]) priorityId.value = Number(d.priorityId)
+  deadline.value = /^\d{4}-\d{2}-\d{2}$/.test(d.deadline || '') ? d.deadline : ''
+  repeat.value = {
+    repeat_days: Array.isArray(d.repeat?.repeat_days) ? d.repeat.repeat_days : [],
+    repeat_time: typeof d.repeat?.repeat_time === 'string' ? d.repeat.repeat_time : '',
+  }
   items.value = toItems(d.items)
   newItem.value = ''
   nextTick(() => { restoring = false })
@@ -291,6 +301,8 @@ function draftContent() {
     owner_id: ownerId.value !== 1 ? ownerId.value : '',
     state_id: stateId.value,
     priority_id: priorityId.value,
+    deadline: deadline.value,
+    board_repeat: repeat.value,
     board_checklist: [...items.value.map((i) => i.text.trim()).filter(Boolean), ...(newItem.value.trim() ? [newItem.value.trim()] : [])],
   }
 }
@@ -334,6 +346,8 @@ async function openShared(d) {
       ownerId: c.owner_id,
       stateId: c.state_id,
       priorityId: c.priority_id,
+      deadline: c.deadline,
+      repeat: c.board_repeat,
       items: Array.isArray(c.board_checklist) ? c.board_checklist : [],
     })
     sharedDraftId.value = d.id
@@ -412,6 +426,8 @@ async function create() {
     priority_id: priorityId.value,
   }
   if (ownerId.value && ownerId.value !== 1) payload.owner_id = ownerId.value
+  if (repeat.value.repeat_days.length) Object.assign(payload, repeat.value)
+  if (deadline.value) payload.deadline = deadline.value
   if (isPending(currentState.value)) payload.pending_time = api.defaultPendingTime()
   const body = toBody(text.value)
   if (body || files.value.length) {
@@ -587,6 +603,25 @@ onBeforeUnmount(() => {
             <p v-if="isPending(currentState)" class="ct-note">{{ t('Reminder set for tomorrow 09:00') }}</p>
 
             <div class="tp-prop">
+              <dt id="ct-repeat-label">{{ t('Repeat') }}</dt>
+              <dd>
+                <RepeatPicker
+                  :days="repeat.repeat_days"
+                  :time="repeat.repeat_time"
+                  labelledby="ct-repeat-label"
+                  @change="(r) => (repeat = r)"
+                />
+              </dd>
+            </div>
+
+            <div class="tp-prop">
+              <dt><label for="ct-deadline">{{ t('Deadline') }}</label></dt>
+              <dd>
+                <input id="ct-deadline" v-model="deadline" class="tp-ghost tp-date" :class="{ 'is-empty': !deadline }" type="date" />
+              </dd>
+            </div>
+
+            <div class="tp-prop">
               <dt><label for="ct-priority">{{ t('Priority') }}</label></dt>
               <dd>
                 <span class="tp-ghost-wrap">
@@ -651,7 +686,7 @@ onBeforeUnmount(() => {
                   @dragend="dragIndex = null"
                   @keydown="onHandleKey($event, i)"
                 >
-                  <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g></svg>
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></g></svg>
                 </span>
                 <span class="cl-check" aria-hidden="true">
                   <svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 8.5l2.5 2.5L12 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -665,7 +700,7 @@ onBeforeUnmount(() => {
                   @keydown="onItemKey($event, i)"
                 />
                 <button type="button" class="cl-x" :aria-label="t('Remove item %s', item.text).trim()" :title="t('Remove item')" @click="removeItem(i)">
-                  <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
               </li>
             </ul>
