@@ -2496,9 +2496,10 @@ button.lm-step:not(:disabled):hover { color: var(--fx-text); }
 
 
 /* Card labels: "Due <date>" and "Repeat" (deadline, repeat_days) */
-.bd-card.has-labels-1 { height: 172px; }
-.bd-card.has-labels-2 { height: 196px; }
-.bd-labels { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; margin-top: 6px; }
+/* Cards keep their one height: with labels the title takes one line and the labels,
+   side by side on one row, take the second. */
+.bd-card.has-labels .bd-title { -webkit-line-clamp: 1; line-clamp: 1; }
+.bd-labels { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 6px; overflow: hidden; }
 .bd-label {
   flex: none;
   display: inline-flex;
@@ -2514,7 +2515,7 @@ button.lm-step:not(:disabled):hover { color: var(--fx-text); }
   font-variant-numeric: tabular-nums;
 }
 .bd-label svg { flex: none; }
-.bd-label.is-repeat { max-width: 100%; min-width: 0; background: var(--fx-blue-tint); color: var(--fx-blue); }
+.bd-label.is-repeat { flex: 0 1 auto; max-width: 100%; min-width: 0; background: var(--fx-blue-tint); color: var(--fx-blue); }
 .bd-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bd-label.is-due { background: var(--fx-red-tint); color: var(--fx-red); }
 .bd-label.is-due.is-today { background: var(--fx-red); color: var(--fx-surface); }

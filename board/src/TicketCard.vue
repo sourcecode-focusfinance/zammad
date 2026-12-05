@@ -36,7 +36,6 @@ const isHigh = computed(() => /high/i.test(props.priority))
 
 // Labels: "Repeat" (repeat_days, migration 006) and "Due <date>" (deadline, migration 007).
 const repeats = computed(() => (props.ticket.repeat_days || []).length > 0)
-const labelCount = computed(() => (repeats.value ? 1 : 0) + (due.value ? 1 : 0))
 const schedule = computed(() => scheduleText(props.ticket.repeat_days, props.ticket.repeat_time))
 const todayKey = () => {
   const d = new Date()
@@ -67,7 +66,7 @@ const reminder = computed(() =>
 <template>
   <article
     class="bd-card"
-    :class="{ [`has-labels-${labelCount}`]: labelCount && !compact, 'is-saving': saving, [`is-${priorityColor}`]: priorityColor && !compact, 'is-moved': justMoved, 'is-selected': selected, 'is-compact': compact }"
+    :class="{ 'has-labels': (repeats || due) && !compact, 'is-saving': saving, [`is-${priorityColor}`]: priorityColor && !compact, 'is-moved': justMoved, 'is-selected': selected, 'is-compact': compact }"
     :draggable="!compact && !locked"
     :aria-current="selected ? 'true' : undefined"
     @dragstart="$emit('dragstart', $event)"
