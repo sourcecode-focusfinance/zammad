@@ -3,13 +3,13 @@
 // a Details / Checklist / History switch. Details covers state, reminder,
 // priority, group, owner, tags, customer, checklist, linked tickets and merge.
 // mode "drawer" = pop-up over the board; mode "page" = the ticket page (next to the ticket list).
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import * as api from './api.js'
 import OwnerPicker from './OwnerPicker.vue'
 import SearchSelect from './SearchSelect.vue'
-import { groupParts } from './format.js'
-import { RichText, hasMentions, toBody } from './richText.js'
+import { avatarColor, groupParts } from './format.js'
+import { RichText, agentName, hasMentions, toBody } from './richText.js'
 import TagEditor from './TagEditor.vue'
 import HistoryList from './HistoryList.vue'
 import ChecklistPanel from './ChecklistPanel.vue'
@@ -60,6 +60,12 @@ const threadEnd = ref(null)
 const scroller = ref(null) // the conversation's scroll area
 
 const sideTab = ref('details') // details | linked | history
+// While the conversation is empty (not even a description), the checklist and the
+// linked tickets fill the main column instead of sitting in Details.
+const early = computed(() => thread.value.length === 0)
+const uid = useId()
+const mainSlot = `tp-main-slot-${uid}`
+const sideSlot = `tp-side-slot-${uid}`
 const historyEntries = ref([])
 const historyUsers = ref({})
 const historyLoading = ref(false)
@@ -640,6 +646,27 @@ async function sendNote() {
   }
 }
 
+// Reply: starts a note that quotes the comment (its text, without older quotes) and,
+// for agents, mentions its author. Nothing is sent until the note is added.
+const esc = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+async function startReply(a) {
+  const div = document.createElement('div')
+  div.innerHTML = bodyHtml(a)
+  div.querySelectorAll('blockquote, .tp-quote-sep ~ *, .tp-quote-sep, img').forEach((el) => el.remove())
+  div.querySelectorAll('br').forEach((br) => br.replaceWith('\n'))
+  div.querySelectorAll('p, div, li, h1, h2, h3, tr').forEach((el) => el.append('\n'))
+  let text = div.textContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  if (text.length > 600) text = `${text.slice(0, 600).replace(/\s+\S*$/, '')} …`
+  const name = senderName(a) || a.sender
+  const paras = text ? text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('') : ''
+  const quote = `<blockquote><p><strong>${esc(name)}</strong> · ${esc(fmt(a.created_at))}</p>${paras}</blockquote>`
+  const author = canEdit.value && a.created_by_id !== props.meId && mentionable.value.find((u) => u.id === a.created_by_id)
+  const start = author ? `<p><a data-mention-user-id="${Number(author.id)}">${esc(agentName(author))}</a> </p>` : '<p></p>'
+  note.value = quote + start + (note.value || '')
+  await nextTick()
+  noteEl.value?.focus()
+}
+
 // ----- misc -----------------------------------------------------------------
 
 function onMerged(target) {
@@ -689,21 +716,34 @@ async function copyLink() {
         </header>
 
         <div ref="scroller" class="tp-scroll">
-          <h2 class="tp-label">{{ t('Conversation') }} · {{ thread.length }}</h2>
-          <ol class="tp-thread">
+          <ol v-show="!early" class="tp-thread">
             <li
               v-for="a in thread"
               :key="a.id"
               class="tp-article"
               :class="{ 'is-customer': fromCustomer(a), 'is-system': a.sender === 'System' }"
             >
-              <span class="tp-avatar" aria-hidden="true">{{ initialsOf(senderName(a)) }}</span>
               <div class="tp-bubble">
                 <div class="tp-bubble-head">
+                  <span
+                    class="tp-avatar is-mini"
+                    :style="a.sender === 'System' ? null : { background: avatarColor(initialsOf(senderName(a) || a.sender)) }"
+                    aria-hidden="true"
+                  >{{ initialsOf(senderName(a) || a.sender) }}</span>
                   <strong>{{ senderName(a) || a.sender }}</strong>
                   <time class="tp-ago" :datetime="a.created_at" :title="fmt(a.created_at)">{{ ago(a.created_at) }}</time>
                   <span v-if="a.to" class="tp-to">{{ t('to %s', a.to) }}</span>
                   <span v-else-if="fromCustomer(a) && groupName" class="tp-to" :title="groupShort.path">{{ t('to %s', groupShort.last) }}<span v-if="groupShort.parent" class="tp-group-parent">{{ groupShort.parent }}</span></span>
+                  <button
+                    v-if="canComment && a.sender !== 'System'"
+                    type="button"
+                    class="tp-quiet tp-split-btn tp-reply-btn"
+                    :title="t('Reply to this comment')"
+                    @click="startReply(a)"
+                  >
+                    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    {{ t('Reply') }}
+                  </button>
                   <button
                     v-if="canCreate && a.sender !== 'System'"
                     type="button"
@@ -751,6 +791,7 @@ async function copyLink() {
             </li>
             <li ref="threadEnd" class="tp-thread-end" aria-hidden="true"></li>
           </ol>
+          <div v-show="early" :id="mainSlot" class="tp-main-slot"></div>
         </div>
 
         <p v-if="!canComment" class="tp-readonly">{{ t('You can read this ticket, but not change it.') }}</p>
@@ -994,6 +1035,31 @@ async function copyLink() {
             </div>
           </section>
 
+          <div :id="sideSlot"></div>
+        </div>
+
+        <div v-else-if="sideTab === 'linked'" class="tp-side-scroll tp-linked-tab">
+          <LinkedTickets
+            :groups="linkGroups"
+            :states="states"
+            :agents="agents"
+            :can-edit="canEdit"
+            :mode="mode"
+            :unlinking="unlinking"
+            :move="moveLink"
+            :flash-ids="flashLinkIds"
+            empty-hint
+            @open="(id) => emit('open', id)"
+            @unlink="unlink"
+          />
+        </div>
+
+        <div v-else class="tp-side-scroll">
+          <HistoryList :entries="historyEntries" :users="historyUsers" :loading="historyLoading" />
+        </div>
+
+        <!-- Checklist and linked tickets: in Details, or under the description until the first comment. -->
+        <Teleport v-if="early || sideTab === 'details'" defer :to="`#${early ? mainSlot : sideSlot}`">
           <section v-if="checklistOn" class="tp-person tp-cl-section" :aria-label="t('Checklist')">
             <p class="tp-person-label">{{ t('Checklist') }}</p>
             <fieldset class="tp-lock" :disabled="!canEdit">
@@ -1027,27 +1093,7 @@ async function copyLink() {
             @open="(id) => emit('open', id)"
             @unlink="unlink"
           />
-        </div>
-
-        <div v-else-if="sideTab === 'linked'" class="tp-side-scroll tp-linked-tab">
-          <LinkedTickets
-            :groups="linkGroups"
-            :states="states"
-            :agents="agents"
-            :can-edit="canEdit"
-            :mode="mode"
-            :unlinking="unlinking"
-            :move="moveLink"
-            :flash-ids="flashLinkIds"
-            empty-hint
-            @open="(id) => emit('open', id)"
-            @unlink="unlink"
-          />
-        </div>
-
-        <div v-else class="tp-side-scroll">
-          <HistoryList :entries="historyEntries" :users="historyUsers" :loading="historyLoading" />
-        </div>
+        </Teleport>
 
         <footer class="tp-side-foot">
           <p class="tp-stamp">{{ t('Created %s', fmt(ticket.created_at)) }}<br />{{ t('Updated %s', fmt(ticket.updated_at)) }}</p>

@@ -334,5 +334,7 @@
   "Next dates: %s": "Prochaines dates : %s",
   "Every year on %s": "Chaque année le %s",
   "Every month on day %s": "Chaque mois le %s",
-  "Every %s months on day %s": "Tous les %s mois le %s"
+  "Every %s months on day %s": "Tous les %s mois le %s",
+  "Reply": "Répondre",
+  "Reply to this comment": "Répondre à ce commentaire"
 }

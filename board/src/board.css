@@ -2528,3 +2528,14 @@ button.lm-step:not(:disabled):hover { color: var(--fx-text); }
 .bd-card.is-compact .bd-labels { margin-top: 4px; }
 .tp-ghost.tp-date { padding-right: 8px; background-image: none; }
 .tp-ghost.tp-date.is-empty { color: var(--fx-subtle); }
+
+/* Checklist and linked tickets under the description, until the first comment */
+.tp-main-slot { margin-top: 0; } /* only shown with an empty conversation: it is the first thing */
+.tp-main-slot:empty { display: none; }
+.tp-main-slot > .tp-person:first-child { margin-top: 0; }
+
+/* Avatar inside the comment's head; its colour comes from the initials (avatarColor) */
+.tp-avatar.is-mini { width: 22px; height: 22px; font-size: 0.625rem; letter-spacing: 0.02em; margin-right: -2px; }
+/* Reply sits just before "Make ticket": only the first of the two takes the free space */
+.tp-reply-btn { margin-right: 0; }
+.tp-reply-btn + .tp-split-btn { margin-left: 0; }
