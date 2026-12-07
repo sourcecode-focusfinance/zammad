@@ -86,6 +86,18 @@ async function refreshProgress() {
     if (e instanceof api.NotLoggedIn) status.value = 'login'
   }
 }
+// Tags of the board's tickets, for the search; loaded in the background after each refresh.
+const tagsById = ref({}) // ticketId -> ['tag', ...]
+let overviewId = null
+async function refreshTags() {
+  if (!overviewId) return
+  try {
+    tagsById.value = await api.boardTags(overviewId)
+  } catch (e) {
+    if (e instanceof api.NotLoggedIn) status.value = 'login'
+    // otherwise: search keeps working without tags
+  }
+}
 function onProgress({ ticketId, progress: p }) {
   const next = { ...progress.value }
   if (p && p.total) next[ticketId] = p
@@ -170,7 +182,9 @@ async function refreshTickets() {
   users.value = { ...users.value, ...ov.users }
   orgs.value = { ...orgs.value, ...ov.organizations }
   lastSync.value = new Date()
+  overviewId = ov.overviewId
   refreshProgress()
+  refreshTags()
 }
 
 let timer
@@ -242,7 +256,8 @@ const ownerAndSearch = computed(() => {
       String(t.number).includes(q) ||
       userName(t.customer_id).toLowerCase().includes(q) ||
       (users.value[t.customer_id]?.email || '').toLowerCase().includes(q) ||
-      (orgs.value[t.organization_id]?.name || '').toLowerCase().includes(q)
+      (orgs.value[t.organization_id]?.name || '').toLowerCase().includes(q) ||
+      (tagsById.value[t.id] || []).some((tag) => tag.toLowerCase().includes(q))
     )
   })
 })
@@ -439,7 +454,7 @@ const syncLabel = computed(() =>
     </a>
     <label class="pg-search">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input ref="searchInput" v-model="search" type="search" :placeholder="t('Search tickets, customers, organisations')" :aria-label="t('Search tickets, customers, organisations')" />
+      <input ref="searchInput" v-model="search" type="search" :placeholder="t('Search tickets, customers, organisations, tags')" :aria-label="t('Search tickets, customers, organisations, tags')" />
       <kbd>/</kbd>
     </label>
     <div class="pg-right">

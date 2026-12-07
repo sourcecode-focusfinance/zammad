@@ -365,5 +365,6 @@
   "Checklist, as the requirements": "Checklist, comme exigences",
   "Linked tickets, as sub-chapters": "Tickets liés, comme sous-chapitres",
   "Linked tickets follow the order of the Linked tab.": "Les tickets liés suivent l'ordre de l'onglet Lié.",
-  "Tickets follow the order of the board; linked tickets the order of their Linked tab.": "Les tickets suivent l'ordre du tableau ; les tickets liés, l'ordre de leur onglet Lié."
+  "Tickets follow the order of the board; linked tickets the order of their Linked tab.": "Les tickets suivent l'ordre du tableau ; les tickets liés, l'ordre de leur onglet Lié.",
+  "Search tickets, customers, organisations, tags": "Rechercher tickets, clients, organisations, tags"
 }

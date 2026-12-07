@@ -84,6 +84,7 @@ export async function boardTickets() {
   // Zammad answers an empty index when the user has no such overview (missing, inactive, not their role).
   if (!index?.overview) throw new Error(t('the "Board" overview is missing or not available to your role'))
   return {
+    overviewId: index.overview.id,
     tickets: (index.tickets || []).map((tk) => assets.Ticket?.[tk.id]).filter(Boolean),
     users: assets.User || {},
     organizations: assets.Organization || {},
@@ -428,6 +429,26 @@ async function graphql(query, variables = {}) {
   if (/authenticat/i.test(firstError) && !data?.data) throw new NotLoggedIn('Not logged in to Zammad')
   if (!data?.data) throw new Error(firstError || 'GraphQL request failed')
   return data.data // may be partial: tickets you can't read come back as null
+}
+
+// ----- tags of the board's tickets ---------------------------------------------
+// The REST overview leaves tags out; GraphQL's ticketsByOverview has them, a page of
+// 100 tickets per request. Tags are for agents only: a customer gets none.
+// Answers { [ticketId]: ['tag', ...] }.
+export async function boardTags(overviewId) {
+  const out = {}
+  let after = null
+  for (let page = 0; page < 50; page++) {
+    const d = await graphql(
+      'query BoardTags($overviewId: ID!, $after: String) { ticketsByOverview(overviewId: $overviewId, first: 100, after: $after) { edges { node { internalId tags } } pageInfo { hasNextPage endCursor } } }',
+      { overviewId: `gid://zammad/Overview/${Number(overviewId)}`, after },
+    )
+    const c = d.ticketsByOverview
+    for (const e of c?.edges || []) if (e?.node) out[e.node.internalId] = e.node.tags || []
+    if (!c?.pageInfo?.hasNextPage) break
+    after = c.pageInfo.endCursor
+  }
+  return out
 }
 
 // ----- translations (Zammad's own catalogue; public, no session needed) ---------
