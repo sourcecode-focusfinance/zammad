@@ -621,6 +621,60 @@ function onDropFiles(e) {
 }
 const removeFile = (i) => files.value.splice(i, 1)
 
+// ----- note draft (this browser) ----------------------------------------------
+// What is typed in the note box (and its files) is kept per agent and ticket, so
+// closing the pop-up, opening another ticket or reloading loses nothing. Saved as
+// you type and when the panel goes; cleared once the note is added or emptied.
+// Drafts not touched for 30 days are dropped.
+const DRAFT_PREFIX = 'board-note:'
+const DRAFT_DAYS = 30
+const draftKey = `${DRAFT_PREFIX}${props.meId || 0}:${props.ticketId}`
+const noteEmpty = () => !toBody(note.value).replace(/<p><br><\/p>/g, '').trim() && !files.value.length
+
+function saveDraft() {
+  clearTimeout(draftTimer)
+  try {
+    if (noteEmpty()) return localStorage.removeItem(draftKey)
+    const draft = { html: note.value, files: files.value, savedAt: Date.now() }
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(draft))
+    } catch {
+      // Too big for the browser's storage (files, pasted images): keep the text at least.
+      localStorage.setItem(draftKey, JSON.stringify({
+        ...draft, files: [], html: draft.html.replace(/<img[^>]+src="data:[^>]*>/g, ''),
+      }))
+    }
+  } catch { /* storage blocked or full */ }
+}
+function loadDraft() {
+  try {
+    const cutoff = Date.now() - DRAFT_DAYS * 86400000
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(DRAFT_PREFIX) || key === draftKey) continue
+      const old = JSON.parse(localStorage.getItem(key) || 'null')
+      if (!old || !(old.savedAt > cutoff)) localStorage.removeItem(key)
+    }
+    const d = JSON.parse(localStorage.getItem(draftKey) || 'null')
+    if (!d) return
+    if (typeof d.html === 'string') note.value = d.html
+    if (Array.isArray(d.files)) files.value = d.files.filter((f) => f && f.filename && typeof f.data === 'string')
+  } catch { /* unreadable: start empty */ }
+}
+loadDraft()
+
+let draftTimer
+watch([note, files], () => {
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(saveDraft, 400)
+}, { deep: true })
+// Closing the pop-up, switching tickets, or leaving/reloading the page.
+window.addEventListener('pagehide', saveDraft)
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', saveDraft)
+  saveDraft()
+})
+
 // Mentions: agents with any access to the ticket's group.
 const canSee = (u) => (u.group_ids?.[ticket.value?.group_id] || u.group_ids?.[String(ticket.value?.group_id)] || []).length > 0
 const mentionable = computed(() => agents.value.filter((u) => u.active !== false && canSee(u)))
