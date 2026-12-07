@@ -5,6 +5,8 @@ import TicketCard from './TicketCard.vue'
 import TicketPanel from './TicketPanel.vue'
 import CreateTicket from './CreateTicket.vue'
 import GroupFilter from './GroupFilter.vue'
+import ExportDialog from './ExportDialog.vue'
+import WordIcon from './WordIcon.vue'
 import { fmtTime, t, tName, useUserLocale } from './i18n.js'
 import { isClosed, isHidden, isPending, laneRank, toneOf as stateTone } from './states.js'
 
@@ -398,6 +400,15 @@ async function onDrop(e, col) {
 
 // ----- misc ---------------------------------------------------------------
 
+// Word export of the tickets on the board, as they are filtered, in the board's order.
+const exportOpen = ref(false)
+const exportIds = computed(() => columns.value.flatMap((c) => visibleIn(c).map((tk) => tk.id)))
+const stateNames = computed(() => Object.fromEntries(states.value.map((s) => [s.id, s.name])))
+function onExported(n) {
+  exportOpen.value = false
+  showToast(n === 1 ? t('Exported') : t('Exported %s tickets', n))
+}
+
 let toastTimer
 function showToast(text, isError = false) {
   toast.value = { text, isError }
@@ -572,6 +583,16 @@ const syncLabel = computed(() =>
             <span class="bd-flow-total">{{ filtered.length === 1 ? t('1 ticket') : t('%s tickets', filtered.length) }}</span>
           </div>
 
+          <button
+            class="bd-sync"
+            type="button"
+            :disabled="!exportIds.length"
+            :title="t('Export the tickets shown as a Word requirements document')"
+            @click="exportOpen = true"
+          >
+            <WordIcon :size="14" />
+            {{ t('Export') }}
+          </button>
           <button class="bd-sync" type="button" :disabled="refreshing" :title="t('Refreshes on its own every %s seconds', REFRESH_MS / 1000)" @click="manualRefresh">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" :class="{ 'is-spinning': refreshing }"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             {{ t('Updated %s', syncLabel) }}
@@ -681,5 +702,14 @@ const syncLabel = computed(() =>
     </div>
   </Transition>
 
+  <ExportDialog
+    v-if="status === 'ready' && exportOpen"
+    :ids="exportIds"
+    :state-names="stateNames"
+    :group-names="groupNames"
+    @close="exportOpen = false"
+    @done="onExported"
+    @login="exportOpen = false; status = 'login'"
+  />
   <div v-if="toast" class="bd-toast" :class="{ 'is-error': toast.isError }" role="status">{{ toast.text }}</div>
 </template>

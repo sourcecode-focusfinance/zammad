@@ -17,6 +17,8 @@ import MergeBox from './MergeBox.vue'
 import LinkBox from './LinkBox.vue'
 import LinkedTickets from './LinkedTickets.vue'
 import RepeatPicker from './RepeatPicker.vue'
+import ExportDialog from './ExportDialog.vue'
+import WordIcon from './WordIcon.vue'
 import { isRepeating } from './repeat.js'
 import { stripQuoteHeadersHtml, stripQuoteHeadersText } from './quoteHeader.js'
 import { fmtAge, fmtDate, t, tName } from './i18n.js'
@@ -674,6 +676,14 @@ function onMerged(target) {
   emit('merged', { sourceId: props.ticketId, target })
 }
 
+// Word export: this ticket, its checklist as requirements, linked tickets as sub-chapters.
+const exportOpen = ref(false)
+const stateNames = computed(() => Object.fromEntries(props.states.map((s) => [s.id, s.name])))
+function onExported(n) {
+  exportOpen.value = false
+  flash(n > 1 ? t('Exported with %s linked tickets', n - 1) : t('Exported'))
+}
+
 async function copyLink() {
   const url = new URL(api.boardTicketUrl(props.ticketId, true), window.location.origin).href
   try {
@@ -860,6 +870,16 @@ async function copyLink() {
             {{ t('Merge') }}
           </button>
           <span class="tp-side-actions-gap" aria-hidden="true"></span>
+          <button
+            class="tp-iconbtn is-boxed"
+            type="button"
+            :title="t('Export as a Word requirements document')"
+            :aria-label="t('Export as a Word requirements document')"
+            aria-haspopup="dialog"
+            @click="exportOpen = true"
+          >
+            <WordIcon :size="16" />
+          </button>
           <button class="tp-iconbtn is-boxed" type="button" :title="t('Copy link to this ticket')" :aria-label="t('Copy link to this ticket')" @click="copyLink">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -1101,6 +1121,16 @@ async function copyLink() {
       </aside>
     </template>
 
+    <ExportDialog
+      v-if="exportOpen && ticket"
+      :ids="[ticket.id]"
+      :state-names="stateNames"
+      :group-names="groupNames"
+      :heading="`#${ticket.number}`"
+      @close="exportOpen = false"
+      @done="onExported"
+      @login="exportOpen = false; emit('login')"
+    />
     <div v-if="notice" class="tp-notice" :class="{ 'is-error': notice.isError }" role="status">{{ notice.text }}</div>
   </section>
 </template>

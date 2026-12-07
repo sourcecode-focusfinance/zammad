@@ -2539,3 +2539,31 @@ button.lm-step:not(:disabled):hover { color: var(--fx-text); }
 /* Reply sits just before "Make ticket": only the first of the two takes the free space */
 .tp-reply-btn { margin-right: 0; }
 .tp-reply-btn + .tp-split-btn { margin-left: 0; }
+
+/* Word export dialog (ExportDialog) */
+.lm.xd-modal { top: 14vh; width: min(420px, calc(100vw - 32px)); height: auto; max-height: 76vh; }
+.xd-heading { display: flex; align-items: center; gap: 8px; color: var(--fx-text); }
+.xd-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 4px 22px 18px; }
+.xd-title { display: flex; flex-direction: column; gap: 6px; }
+.xd-legend { padding: 0; font-size: 0.75rem; color: var(--fx-muted); }
+.xd-input {
+  height: 32px; padding: 0 10px; border: 1px solid var(--fx-border); border-radius: var(--fx-r-sm);
+  background: var(--fx-surface); color: var(--fx-text); font: inherit;
+}
+.xd-input:focus { outline: none; border-color: var(--fx-accent); box-shadow: 0 0 0 2px var(--fx-focus); }
+.xd-field { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.xd-field .xd-legend { margin-bottom: 6px; }
+.xd-check { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: var(--fx-r-sm); cursor: pointer; }
+.xd-check:hover { background: var(--fx-surface-2); }
+.xd-check input { margin: 0; accent-color: var(--fx-accent); }
+.xd-check.is-under { padding-left: 28px; }
+.xd-check.is-off { color: var(--fx-muted); cursor: default; }
+.xd-check.is-off:hover { background: none; }
+.xd-note { margin: 0; font-size: 0.75rem; color: var(--fx-muted); }
+.xd-progress { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.xd-step { font-size: 0.75rem; color: var(--fx-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xd-bar { height: 4px; border-radius: 2px; background: var(--fx-surface-2); overflow: hidden; }
+.xd-fill { display: block; height: 100%; border-radius: 2px; background: #185ABD; transition: width 0.25s ease; }
+.xd-error { font-size: 0.75rem; color: var(--fx-red); }
+.word-icon { flex: none; }
+.bd-sync:disabled .word-icon, .tp-iconbtn:disabled .word-icon { opacity: 0.5; }
