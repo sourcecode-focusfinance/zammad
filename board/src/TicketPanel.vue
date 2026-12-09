@@ -35,7 +35,7 @@ const props = defineProps({
   access: { type: Object, default: () => ({}) }, // group id -> the user's access levels
   meId: { type: Number, default: null },
 })
-const emit = defineEmits(['close', 'updated', 'merged', 'login', 'open', 'progress'])
+const emit = defineEmits(['close', 'updated', 'merged', 'login', 'open', 'map', 'progress'])
 
 const MAX_FILE_MB = 10
 
@@ -1123,7 +1123,9 @@ async function copyLink() {
             :move="moveLink"
             :flash-ids="flashLinkIds"
             empty-hint
+            :ticket-id="ticketId"
             @open="(id) => emit('open', id)"
+            @map="emit('map', ticketId)"
             @unlink="unlink"
           />
         </div>
@@ -1164,7 +1166,9 @@ async function copyLink() {
             :unlinking="unlinking"
             :move="moveLink"
             :flash-ids="flashLinkIds"
+            :ticket-id="ticketId"
             @open="(id) => emit('open', id)"
+            @map="emit('map', ticketId)"
             @unlink="unlink"
           />
         </Teleport>

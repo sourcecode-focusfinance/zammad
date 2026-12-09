@@ -8,6 +8,7 @@ import * as api from './api.js'
 import { t, tName } from './i18n.js'
 import { agentName } from './richText.js'
 import { toneOf } from './states.js'
+import MapIcon from './MapIcon.vue'
 
 const props = defineProps({
   groups: { type: Array, required: true }, // [{ type, items: [ticket] }]
@@ -19,8 +20,9 @@ const props = defineProps({
   move: { type: Function, required: true }, // (type, id, index) -> moved?
   emptyHint: { type: Boolean, default: false }, // say so when there are none
   flashIds: { type: Array, default: () => [] }, // just-linked tickets: blink once (a new array each time)
+  ticketId: { type: Number, default: null }, // for the relation map link
 })
-const emit = defineEmits(['open', 'unlink'])
+const emit = defineEmits(['open', 'unlink', 'map'])
 
 const label = (type, n) =>
   type === 'parent' ? (n > 1 ? t('Parent tickets') : t('Parent ticket'))
@@ -96,8 +98,18 @@ const dropLine = (g, index) => {
 </script>
 
 <template>
-  <section v-for="g in groups" :key="g.type" class="tp-person tp-links" :aria-label="label(g.type, g.items.length)">
-    <p class="tp-person-label">{{ label(g.type, g.items.length) }}</p>
+  <section v-for="(g, gi) in groups" :key="g.type" class="tp-person tp-links" :aria-label="label(g.type, g.items.length)">
+    <p class="tp-person-label tp-links-label">
+      {{ label(g.type, g.items.length) }}
+      <a
+        v-if="gi === 0 && ticketId"
+        class="tp-map-link"
+        :href="api.boardMapUrl(ticketId)"
+        :title="t('Show on the map')"
+        :aria-label="t('Show on the map')"
+        @click.exact.prevent="emit('map')"
+      ><MapIcon :size="15" /></a>
+    </p>
     <ul class="tp-link-list" @dragleave.self="dropAt = null">
       <li
         v-for="(lt, index) in g.items"
@@ -142,5 +154,8 @@ const dropLine = (g, index) => {
     </ul>
   </section>
 
-  <p v-if="emptyHint && !groups.length" class="tp-link-empty">{{ t('No linked tickets') }}</p>
+  <p v-if="emptyHint && !groups.length" class="tp-link-empty">
+    {{ t('No linked tickets') }}
+    <a v-if="ticketId" class="tp-map-link is-text" :href="api.boardMapUrl(ticketId)" @click.exact.prevent="emit('map')"><MapIcon :size="14" />{{ t('Show on the map') }}</a>
+  </p>
 </template>

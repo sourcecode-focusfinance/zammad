@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as api from './api.js'
 import TicketCard from './TicketCard.vue'
 import TicketPanel from './TicketPanel.vue'
+import TicketMap from './TicketMap.vue'
 import CreateTicket from './CreateTicket.vue'
 import GroupFilter from './GroupFilter.vue'
 import ExportDialog from './ExportDialog.vue'
 import WordIcon from './WordIcon.vue'
+import MapIcon from './MapIcon.vue'
 import { fmtTime, t, tName, useUserLocale } from './i18n.js'
 import { isClosed, isHidden, isPending, laneRank, toneOf as stateTone } from './states.js'
 
@@ -51,11 +53,13 @@ const theme = ref(document.documentElement.dataset.theme || '')
 // ----- ticket detail (URL: ?ticket=ID = pop-up over the board; &view=page = the ticket page) -----
 const openId = ref(null)
 const pageMode = ref(false)
+const mapMode = ref(false) // &view=map: the ticket's relation map
 api.finishSignIn() // back from Zammad's sign-in: clean the URL before reading it
 function readUrl() {
   const q = new URLSearchParams(window.location.search)
   openId.value = Number(q.get('ticket')) || null
   pageMode.value = q.get('view') === 'page' && !!openId.value
+  mapMode.value = q.get('view') === 'map'
 }
 readUrl()
 window.addEventListener('popstate', readUrl)
@@ -63,6 +67,39 @@ window.addEventListener('popstate', readUrl)
 function openTicket(id) {
   if (openId.value === id) return
   history.pushState(null, '', api.boardTicketUrl(id, pageMode.value))
+  readUrl()
+}
+function openMap(id = null) {
+  history.pushState(null, '', id ? api.boardMapUrl(id) : api.boardMapUrl())
+  readUrl()
+}
+// From the map: a ticket opens as its own page.
+function openPage(id) {
+  history.pushState(null, '', api.boardTicketUrl(id, true))
+  readUrl()
+}
+// The map's pop-up (not in the URL: the map keeps its own ?ticket= to point at).
+const mapPanelId = ref(null)
+const mapRef = ref(null)
+const mapPanelSeen = new Set() // tickets opened in the pop-up: their links are read again on close
+watch(mapMode, (on) => { if (!on) { mapPanelId.value = null; mapPanelSeen.clear() } })
+function openMapPanel(id) {
+  mapPanelId.value = id
+  mapPanelSeen.add(id)
+}
+function closeMapPanel() {
+  mapPanelId.value = null
+  for (const id of mapPanelSeen) mapRef.value?.refreshLinks(id)
+  mapPanelSeen.clear()
+}
+async function onMapMerged({ sourceId, target }) {
+  tickets.value = tickets.value.filter((t) => t.id !== sourceId)
+  openMapPanel(target.id)
+  showToast(t('Merged into #%s', target.number))
+  try { await refreshTickets() } catch { /* next auto refresh will catch up */ }
+}
+function goBoard() {
+  history.pushState(null, '', window.location.pathname)
   readUrl()
 }
 function closeTicket() {
@@ -329,7 +366,7 @@ function onGlobalKey(e) {
   const tag = (e.target.tagName || '').toLowerCase()
   if (['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable) return
   if (e.key === 'c') {
-    if (pageMode.value || openId.value || createOpen.value) return
+    if (pageMode.value || mapMode.value || openId.value || createOpen.value) return
     e.preventDefault()
     openCreate()
     return
@@ -452,6 +489,10 @@ const syncLabel = computed(() =>
       <span class="pg-mark" aria-hidden="true">S</span>
       <span class="pg-brand-name">{{ t('Support board') }}</span>
     </a>
+    <nav class="pg-nav" :aria-label="t('Views')">
+      <a class="pg-nav-link" :href="boardHome" :aria-current="!mapMode && !pageMode ? 'page' : undefined" @click.exact.prevent="goBoard">{{ t('Board') }}</a>
+      <a class="pg-nav-link" :href="api.boardMapUrl()" :aria-current="mapMode ? 'page' : undefined" @click.exact.prevent="openMap()"><MapIcon :size="14" />{{ t('Map') }}</a>
+    </nav>
     <label class="pg-search">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <input ref="searchInput" v-model="search" type="search" :placeholder="t('Search tickets, customers, organisations, tags')" :aria-label="t('Search tickets, customers, organisations, tags')" />
@@ -471,8 +512,69 @@ const syncLabel = computed(() =>
     </div>
   </header>
 
+  <!-- ================= Relation map (?view=map) ================= -->
+  <template v-if="mapMode">
+    <main class="bd-main is-page is-map">
+      <section v-if="status === 'login'" class="bd-center">
+        <div class="bd-gate">
+          <h2>{{ t('Sign in to Zammad to see this ticket') }}</h2>
+          <div class="bd-gate-actions">
+            <button class="bd-btn is-primary" type="button" @click="api.signIn()">{{ t('Sign in') }}</button>
+          </div>
+        </div>
+      </section>
+      <section v-else-if="status === 'error'" class="bd-center">
+        <div class="bd-gate">
+          <h2>{{ t("The ticket couldn't load") }}</h2>
+          <p>{{ t('Zammad answered: %s', errorMessage) }}</p>
+          <div class="bd-gate-actions"><button class="bd-btn is-primary" type="button" @click="loadAll">{{ t('Try again') }}</button></div>
+        </div>
+      </section>
+      <section v-else-if="status === 'loading'" class="bd-center bd-loading">{{ t('Loading ticket') }}</section>
+      <TicketMap
+        v-else
+        key="map"
+        :focus-id="openId"
+        :board="tickets"
+        :states="states"
+        :access="access"
+        :me-id="me?.id"
+        ref="mapRef"
+        @updated="onTicketUpdated"
+        @open="openPage"
+        @details="openMapPanel"
+        @login="status = 'login'"
+      />
+    </main>
+
+    <!-- The board's pop-up, over the map -->
+    <Transition name="tp-slide">
+      <div v-if="status === 'ready' && mapPanelId" class="tp-layer">
+        <div class="tp-scrim" @click="closeMapPanel"></div>
+        <TicketPanel
+          :key="mapPanelId"
+          :ticket-id="mapPanelId"
+          mode="drawer"
+          :states="columns"
+          :priorities="priorities"
+          :group-names="groupNames"
+          :move-group-ids="moveGroupIds"
+          :access="access"
+          :me-id="me?.id"
+          @close="closeMapPanel"
+          @merged="onMapMerged"
+          @updated="onTicketUpdated"
+          @progress="onProgress"
+          @open="openMapPanel"
+          @map="(id) => { closeMapPanel(); openMap(id) }"
+          @login="status = 'login'"
+        />
+      </div>
+    </Transition>
+  </template>
+
   <!-- ================= Ticket page (?view=page) ================= -->
-  <template v-if="pageMode">
+  <template v-else-if="pageMode">
 
     <main class="bd-main is-page">
       <section v-if="status === 'login'" class="bd-center">
@@ -543,6 +645,7 @@ const syncLabel = computed(() =>
           @updated="onTicketUpdated"
           @progress="onProgress"
           @open="openTicket"
+          @map="openMap"
           @login="status = 'login'"
         />
       </div>
@@ -693,6 +796,7 @@ const syncLabel = computed(() =>
           @updated="onTicketUpdated"
           @progress="onProgress"
           @open="openTicket"
+          @map="openMap"
           @login="status = 'login'"
         />
       </div>

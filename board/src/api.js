@@ -337,6 +337,15 @@ export const boardTicketUrl = (id, page = false) => {
   if (page) u.searchParams.set('view', 'page')
   return u.pathname + u.search
 }
+// The relation map (TicketMap): one ticket's links, or (no id) the whole board's.
+export const boardMapUrl = (id = null) => {
+  const u = new URL(window.location.href)
+  u.search = ''
+  u.hash = ''
+  if (id) u.searchParams.set('ticket', id)
+  u.searchParams.set('view', 'map')
+  return u.pathname + u.search
+}
 
 // ----- checklists (Zammad 7.2: config/routes/checklist.rb) -------------------
 // A ticket has at most one checklist (ticket.checklist_id). Items keep their
