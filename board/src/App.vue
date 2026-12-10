@@ -293,6 +293,8 @@ const ownerAndSearch = computed(() => {
       String(t.number).includes(q) ||
       userName(t.customer_id).toLowerCase().includes(q) ||
       (users.value[t.customer_id]?.email || '').toLowerCase().includes(q) ||
+      (ownerOf(t)?.name || '').toLowerCase().includes(q) ||
+      (t.owner_id !== 1 && (users.value[t.owner_id]?.email || '').toLowerCase().includes(q)) ||
       (orgs.value[t.organization_id]?.name || '').toLowerCase().includes(q) ||
       (tagsById.value[t.id] || []).some((tag) => tag.toLowerCase().includes(q))
     )
@@ -495,7 +497,7 @@ const syncLabel = computed(() =>
     </nav>
     <label class="pg-search">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input ref="searchInput" v-model="search" type="search" :placeholder="t('Search tickets, customers, organisations, tags')" :aria-label="t('Search tickets, customers, organisations, tags')" />
+      <input ref="searchInput" v-model="search" type="search" :placeholder="t('Search tickets, customers, assignees, organisations, tags')" :aria-label="t('Search tickets, customers, assignees, organisations, tags')" />
       <kbd>/</kbd>
     </label>
     <div class="pg-right">

@@ -367,6 +367,7 @@
   "Linked tickets follow the order of the Linked tab.": "Les tickets liés suivent l'ordre de l'onglet Lié.",
   "Tickets follow the order of the board; linked tickets the order of their Linked tab.": "Les tickets suivent l'ordre du tableau ; les tickets liés, l'ordre de leur onglet Lié.",
   "Search tickets, customers, organisations, tags": "Rechercher tickets, clients, organisations, tags",
+  "Search tickets, customers, assignees, organisations, tags": "Rechercher tickets, clients, responsables, organisations, tags",
   "#%s is related to #%s": "#%s est lié à #%s",
   "#%s is the parent of #%s": "#%s est le parent de #%s",
   "Arrange again": "Réorganiser",
